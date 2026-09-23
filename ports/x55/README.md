@@ -60,13 +60,31 @@ oculto, o primeiro toque apenas o mostra, e o clique vem no toque seguinte.
 Mouse virtual, volume, mute e o atalho de Start também funcionam na
 interface desktop; lá o direcional não oculta o cursor.
 
+### Tela
+
+A tela principal, pensada para 1280×720, tem de cima para baixo:
+
+- barra superior com modo, estado (RX/STOPPED), scanner, fonte, SNR e volume;
+- frequência grande (MHz.kHz em destaque, Hz menores);
+- linha de informações com filtro, passo, perfil e, no modo Advanced, AGC/ganho
+  e squelch;
+- espectro e waterfall ocupando o restante (cerca de 60% da altura);
+- barra de dicas com os botões da tela atual.
+
+Os menus abrem como um **painel lateral à direita**, sobre o espectro, sem
+esconder a frequência. Em cada linha, ◀ ▶ indicam que o valor muda com o
+direcional; com o mouse, clicar nas setas diminui/aumenta. Listas longas
+rolam acompanhando o foco. **Settings → UI scale** (75–150%) escala todos os
+textos e medidas juntos; o texto mínimo é de 24 px a 100%.
+
 O menu principal oferece Radio, Presets, Scanner, Source, Audio, Display,
-Settings, Start/Stop e Exit. Presets usam o Frequency Manager real. O scanner
-varre sem bloquear áudio ou renderização e segura quando o SNR ultrapassa o
-limite configurado. As preferências são persistidas em `conf/config.json`.
+Settings, Receiver (start/stop), Desktop UI e Exit. Presets usam o Frequency
+Manager real. O scanner varre enquanto o painel Scanner está aberto, sem
+bloquear áudio ou renderização, e segura quando o SNR ultrapassa o limite
+configurado. As preferências são persistidas em `conf/config.json`.
 O menu Radio inclui perfis FM Broadcast, AM Broadcast, Airband, NFM, SSB e CW.
-Basic mantém só os controles essenciais; Advanced libera squelch, AGC, ganho
-RF e sample rate do RTL-SDR.
+Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
+Advanced libera squelch, AGC, ganho RF e sample rate do RTL-SDR.
 
 A entrada alterna automaticamente entre três modos. O direcional e os botões
 de navegação restauram o foco lógico de gamepad; o analógico direito ativa o
@@ -156,6 +174,13 @@ Saídas em `build-x55/`: `cmake/`, `package/`, logs, `dependencies.txt`,
 `smoke-result.json` e `dist/sdrpp-x55.zip`. O arquivo
 `dist/sdrpp-x55-source.tar.gz` contém o código correspondente e os scripts.
 
+Depois de empacotar, `bash ports/x55/build.sh screenshots` abre o binário
+ARM64 no Xvfb uma vez por tela da Handheld UI, a 100% e 150%, e grava
+`build-x55/screenshots/<tela>-<escala>.png`. A variável
+`SDRPP_HANDHELD_SCREEN` (`menu`, `radio`, `presets`, `scanner`, `source`,
+`audio`, `display`, `settings`, `exit`, `quick`) abre uma tela direto na
+inicialização e serve também para depuração.
+
 Para usar outra imagem compatível, defina `SDRPP_BUILDER_IMAGE`. Uma receita
 para reconstruir o ambiente está em `ports/x55/Dockerfile`:
 
@@ -193,6 +218,11 @@ da imagem local original. O build registra o ID efetivamente usado.
   manual e filtro são preservados).
 - Frequency Manager: lista criada pela Handheld aparece de imediato no
   desktop; entradas incompletas não derrubam o programa.
+- Novo layout 1280×720: barra superior, frequência grande, linha de
+  informações, espectro/waterfall e barra de dicas; menus declarativos em
+  painel lateral com rolagem pelo foco; uma única escala para textos e
+  medidas; fontes em dois tamanhos para a escala de 150%.
+- Presets lidos do Frequency Manager só ao abrir a lista e após mudanças.
 
 SDR++ é GPL-3.0; veja `licenses/` no pacote e `license` no código-fonte.
 

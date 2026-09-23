@@ -10,10 +10,13 @@ namespace style {
     ImFont* bigFont;
     ImFont* hugeFont;
     ImFont* handheldFont;
+    ImFont* handheldFontLarge;
     ImFont* handheldFrequencyFont;
+    ImFont* handheldFrequencyFontLarge;
     ImVector<ImWchar> baseRanges;
     ImVector<ImWchar> bigRanges;
     ImVector<ImWchar> hugeRanges;
+    ImVector<ImWchar> frequencyRanges;
 
 #ifndef __ANDROID__
     float uiScale = 1.0f;
@@ -50,8 +53,16 @@ namespace style {
         baseFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 16.0f * uiScale, NULL, baseRanges.Data);
         bigFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 45.0f * uiScale, NULL, bigRanges.Data);
         hugeFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 128.0f * uiScale, NULL, hugeRanges.Data);
-        handheldFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 28.0f * uiScale, NULL, baseRanges.Data);
-        handheldFrequencyFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 60.0f * uiScale, NULL, baseRanges.Data);
+        // Handheld frontend: each size is baked at 100% and 150% of its
+        // 1280x720 design size, so UI scaling never magnifies a bitmap much.
+        // The frequency readout only needs digits and unit letters.
+        ImFontGlyphRangesBuilder frequencyBuilder;
+        frequencyBuilder.AddText("0123456789.,- kMGHz");
+        frequencyBuilder.BuildRanges(&frequencyRanges);
+        handheldFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 26.0f * uiScale, NULL, baseRanges.Data);
+        handheldFontLarge = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 39.0f * uiScale, NULL, baseRanges.Data);
+        handheldFrequencyFont = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 72.0f * uiScale, NULL, frequencyRanges.Data);
+        handheldFrequencyFontLarge = fonts->AddFontFromFileTTF(((std::string)(resDir + "/fonts/Roboto-Medium.ttf")).c_str(), 108.0f * uiScale, NULL, frequencyRanges.Data);
 
         return true;
     }

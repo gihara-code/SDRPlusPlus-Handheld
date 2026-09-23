@@ -1,10 +1,16 @@
 #pragma once
 
 #include "controller_input.h"
+#include "handheld_widgets.h"
 #include "radio_controls.h"
 #include "source_controls.h"
 
+#include <interfaces/frequency_manager.h>
+
+#include <array>
+#include <functional>
 #include <string>
+#include <vector>
 
 class HandheldUI {
 public:
@@ -29,49 +35,95 @@ private:
         Audio,
         Display,
         Settings,
-        ExitConfirm
+        ExitConfirm,
+        Count
+    };
+
+    // One row of a side panel. Panels are rebuilt from live state every frame.
+    struct MenuItem {
+        std::string label;
+        std::string value;
+        std::function<void(int)> adjust; // D-pad left/right; empty if fixed
+        std::function<void()> activate;  // A or click; empty means adjust(+1)
+        bool submenu = false;
+    };
+
+    struct Panel {
+        std::string title;
+        std::vector<MenuItem> items;
+        std::vector<handheld::widgets::Hint> hints;
+        std::string emptyText;
     };
 
     void loadSettings();
-    void saveSetting(const char* name, bool value);
-    void saveSetting(const char* name, float value);
-    void saveSetting(const char* name, double value);
-    void saveSetting(const char* name, int value);
+    template <typename T>
+    void saveSetting(const char* name, T value);
+
+    // Receiver actions shared by the screens.
     void handleAudioButtons();
     void updateReceiverState(float deltaTime);
     void tuneSteps(int count);
     void changeStep(int direction);
     void changeMode(int direction);
     void changeBandwidth(int direction);
-    void adjustQuickValue(int direction);
     void changeProfile(int direction);
     void applyProfile();
     void markCustomProfile();
     void setTunerAgc(bool value);
     void changeGain(int direction);
-    void scannerAdvance();
+    void changeVolume(int direction);
+    void toggleMute();
     void showToast(const std::string& message);
 
-    void drawMain();
-    void drawQuick();
-    void drawMainMenu();
-    void drawRadio();
-    void drawPresets();
-    void drawScanner();
-    void drawSource();
-    void drawAudio();
-    void drawDisplay();
-    void drawSettings();
-    void drawExitConfirm();
-    void drawTitle(const char* title);
-    void drawToast();
+    // Scanner.
+    void startScanner();
+    void stopScanner();
+    void toggleScannerHold();
+    void scannerAdvance();
+    void updateScanner();
+    void saveCurrentAsBookmark(const char* prefix);
+
+    // Presets (Frequency Manager bookmarks), cached between changes.
+    void refreshBookmarks();
+    void tunePreset(int index);
+
+    // Navigation between screens.
+    void openScreen(Screen next, bool forward = true);
+    void goBack();
+    int& selection();
+    bool handleScreenKeys();
+    void handlePanelInput(const Panel& panel);
+
+    // Panel models.
+    Panel buildPanel();
+    Panel menuPanel();
+    Panel radioPanel(const char* title);
+    Panel presetsPanel();
+    Panel scannerPanel();
+    Panel sourcePanel();
+    Panel audioPanel();
+    Panel displayPanel();
+    Panel settingsPanel();
+    Panel exitPanel();
+    std::vector<handheld::widgets::Hint> mainHints() const;
+
+    // Drawing.
+    void drawMainView(const handheld::widgets::Layout& layout, bool panelOpen, const std::vector<handheld::widgets::Hint>& hints);
+    void drawTopBar(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
+    void drawInfoRow(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
+    void drawSpectrum(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
+    void drawPanel(const handheld::widgets::Layout& layout, const Panel& panel);
+    void drawToast(const handheld::widgets::Layout& layout);
+
+    std::string audioStreamName() const;
 
     handheld::ControllerInput input;
     handheld::RadioControls radio;
     handheld::SourceControls sourceControls;
     Screen screen = Screen::Main;
-    int selection = 0;
-    int sourceSelection = 0;
+    std::array<int, (size_t)Screen::Count> selections{};
+    std::array<Screen, (size_t)Screen::Count> backTargets{};
+    bool scrollToSelection = true;
     bool enabled = false;
     bool basicMode = true;
     bool showSpectrum = true;
@@ -92,6 +144,9 @@ private:
     double analogTuneAccumulator = 0.0;
     int loggedGamepadState = -1;
     bool gamepadHintShown = false;
+
+    std::vector<FrequencyManagerBookmark> bookmarks;
+    bool bookmarksAvailable = false;
 
     bool scannerRunning = false;
     bool scannerHolding = false;

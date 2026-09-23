@@ -8,7 +8,9 @@ namespace style {
     SDRPP_EXPORT ImFont* bigFont;
     SDRPP_EXPORT ImFont* hugeFont;
     SDRPP_EXPORT ImFont* handheldFont;
+    SDRPP_EXPORT ImFont* handheldFontLarge;
     SDRPP_EXPORT ImFont* handheldFrequencyFont;
+    SDRPP_EXPORT ImFont* handheldFrequencyFontLarge;
     SDRPP_EXPORT float uiScale;
 
     bool setDefaultStyle(std::string resDir);
