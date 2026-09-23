@@ -1,0 +1,20 @@
+{
+    "version": 5,
+    "name": "sdrpp-x55.zip",
+    "items": ["SDR++ X55.sh", "sdrpp-x55"],
+    "items_opt": [],
+    "attr": {
+        "title": "SDR++ X55 (experimental)",
+        "porter": ["gihara"],
+        "desc": "SDR++ receiver for Powkiddy X55 with a native gamepad-first Handheld UI, RTL-SDR USB input, audio demodulation, scanner and presets.",
+        "inst": "Extract into the ports directory. Requires an RTL-SDR receiver and the PortMaster Weston runtime. See sdrpp-x55/README.md for controls and validation limits.",
+        "genres": ["other"],
+        "rtr": true,
+        "exp": true,
+        "runtime": ["weston_pkg_0.2.squashfs"],
+        "store": [],
+        "availability": "free",
+        "reqs": ["analog_2"],
+        "arch": ["aarch64"]
+    }
+}
