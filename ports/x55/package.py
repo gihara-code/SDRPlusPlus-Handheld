@@ -47,7 +47,7 @@ def stage():
     for module, folder in MODULES.items():
         shutil.copy2(OUT / 'cmake' / folder / module / (module + '.so'), PORT / 'modules')
     shutil.copytree(SRC / 'root/res', PORT / 'res', ignore=shutil.ignore_patterns('*:Zone.Identifier'))
-    for name in ('sdrpp.gptk', 'run-app.sh', 'README.md'):
+    for name in ('sdrpp.gptk', 'sdrpp-fallback.gptk', 'run-app.sh', 'README.md'):
         shutil.copy2(SRC / 'ports/x55' / name, PORT / name)
     shutil.copy2(SRC / 'ports/x55/config.json', PORT / 'config.default.json')
     shutil.copy2(SRC / 'ports/x55/SDR++ X55.sh', STAGE)
@@ -118,7 +118,7 @@ def stage():
     (OUT / 'dependencies.txt').write_text('\n'.join(audit))
     max_glibc = max(versions, key=lambda v: tuple(map(int, v[6:].split('.'))))
     info = {
-        'port_version': '0.5',
+        'port_version': '0.6',
         'upstream_commit': '052167962dbf9adc2a02825f2f428e7613255d50',
         'builder_image': os.environ.get('SDRPP_IMAGE_ID', 'unknown'),
         'compiler': command('g++', '--version').splitlines()[0],

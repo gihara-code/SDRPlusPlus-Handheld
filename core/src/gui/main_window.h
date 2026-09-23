@@ -38,6 +38,7 @@ public:
 
 private:
     static void vfoAddedHandler(VFOManager::VFO* vfo, void* ctx);
+    void handleTuningEvents();
 
     // FFT Variables
     int fftSize = 8192 * 8;

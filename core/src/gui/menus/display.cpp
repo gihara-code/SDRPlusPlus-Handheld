@@ -129,6 +129,12 @@ namespace displaymenu {
 
     void draw(void* ctx) {
         float menuWidth = ImGui::GetContentRegionAvail().x;
+
+        // Gamepad-first frontend. Holding Start switches too.
+        if (ImGui::Button("Switch to Handheld UI##_sdrpp", ImVec2(menuWidth, 0))) {
+            gui::handheldUI.setEnabled(true);
+        }
+
         bool homePressed = ImGui::IsKeyPressed(ImGuiKey_Home, false);
         if (ImGui::Checkbox("Show Waterfall##_sdrpp", &showWaterfall) || homePressed) {
             if (homePressed) { showWaterfall = !showWaterfall; }

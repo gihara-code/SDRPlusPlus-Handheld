@@ -18,6 +18,13 @@ void advanceFrame() {
     ImGui::EndFrame();
     ImGui::NewFrame();
 }
+
+void resetGamepad() {
+    fakeGamepad = GLFWgamepadstate{};
+    // GLFW reports released triggers as -1.
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = -1.0f;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+}
 }
 
 extern "C" int glfwJoystickIsGamepad(int joystick) {
@@ -52,6 +59,7 @@ int main() {
     int height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     ImGui::NewFrame();
+    resetGamepad();
 
     handheld::VirtualMouseConfig config;
     handheld::VirtualMouse mouse;
@@ -75,7 +83,8 @@ int main() {
     const float fastDistance = mouse.x() - beforeFastMove;
     assert(fastDistance > 130.0f && fastDistance < 140.0f);
 
-    // A is a real held button, so movement while down is an ordinary drag.
+    // With the cursor visible, the left button (R2) clicks at once and
+    // movement while it is held is an ordinary drag.
     mouse.update(0.016f, 0.5f, 0.0f, 0.0f, true, false, false, config);
     advanceFrame();
     assert(io.MouseDown[ImGuiMouseButton_Left]);
@@ -88,7 +97,7 @@ int main() {
     advanceFrame();
     assert(!io.MouseDown[ImGuiMouseButton_Left]);
 
-    // R3 feeds the right mouse button with matching down/up transitions.
+    // The right button (R1) feeds the right mouse button with matching down/up transitions.
     mouse.update(0.016f, 0.2f, 0.0f, 0.0f, false, true, false, config);
     advanceFrame();
     assert(io.MouseDown[ImGuiMouseButton_Right]);
@@ -108,21 +117,61 @@ int main() {
     mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
     assert(mouse.mode() == handheld::InputMode::PhysicalMouse);
 
-    // Cursor visibility times out, and screen-size changes always clamp it.
+    // Moving the stick again continues from the physical mouse position.
     mouse.update(0.016f, 0.5f, 0.0f, 0.0f, false, false, false, config);
     assert(mouse.visible());
+    assert(std::abs(mouse.x() - (float)systemMouseX) < 0.01f);
+    assert(mouse.x() >= 660.0f);
+
+    // Cursor visibility times out.
     mouse.update(3.1f, 0.0f, 0.0f, 0.0f, false, false, false, config);
     assert(!mouse.visible());
+
+    // A press on the hidden cursor only reveals it; it must not click.
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, true, false, false, config);
+    advanceFrame();
+    assert(mouse.visible());
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+    // Holding that press still does not click...
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, true, false, false, config);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+    // ...the next press does.
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, true, false, false, config);
+    advanceFrame();
+    assert(io.MouseDown[ImGuiMouseButton_Left]);
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+
+    // The same applies to the right button, even from navigation mode.
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, true, config);
+    assert(!mouse.visible());
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, true, false, config);
+    advanceFrame();
+    assert(mouse.active() && mouse.visible());
+    assert(!io.MouseDown[ImGuiMouseButton_Right]);
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
+
+    // Screen-size changes always clamp the cursor.
     io.DisplaySize = ImVec2(100.0f, 80.0f);
     mouse.update(1.0f, 1.0f, 1.0f, 0.0f, false, false, false, config);
     assert(mouse.x() == 99.0f && mouse.y() == 79.0f);
+    io.DisplaySize = ImVec2(1280.0f, 720.0f);
 
     config.enabled = false;
     mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
     assert(!mouse.active() && !mouse.visible());
 
+    // Re-enabled with a press in the same frame as the stick: the cursor was
+    // hidden, so the press only reveals it.
     config.enabled = true;
     mouse.update(0.016f, 0.5f, 0.0f, 0.0f, true, false, false, config);
+    advanceFrame();
+    assert(mouse.visible() && !io.MouseDown[ImGuiMouseButton_Left]);
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, false, false, false, config);
+    mouse.update(0.016f, 0.0f, 0.0f, 0.0f, true, false, false, config);
     advanceFrame();
     assert(io.MouseDown[ImGuiMouseButton_Left]);
     mouse.deactivate();
@@ -145,16 +194,89 @@ int main() {
     advanceFrame();
     controller.update(0.016f, 0.18f, config);
     assert(!controller.down(handheld::Action::Menu));
+    // A short press is a tap.
+    assert(controller.tapped(handheld::Action::Menu));
 
+    // Holding Start fires one long press and no tap on release.
     fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_START] = GLFW_PRESS;
     controller.update(0.016f, 0.18f, config);
     assert(controller.pressed(handheld::Action::Menu));
+    int longPresses = 0;
+    for (int i = 0; i < 15; ++i) {
+        controller.update(0.1f, 0.18f, config);
+        if (controller.longPressed(handheld::Action::Menu)) { longPresses++; }
+    }
+    assert(longPresses == 1);
     fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_START] = GLFW_RELEASE;
     controller.update(0.016f, 0.18f, config);
     assert(!controller.down(handheld::Action::Menu));
+    assert(!controller.tapped(handheld::Action::Menu));
+
+    // L1 raises and L2 lowers the volume; the trigger has hysteresis.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_PRESS;
+    controller.update(0.016f, 0.18f, config);
+    assert(controller.pressed(handheld::Action::VolumeUp));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_RELEASE;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
+    controller.update(0.016f, 0.18f, config);
+    assert(controller.pressed(handheld::Action::VolumeDown));
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 0.3f;
+    controller.update(0.016f, 0.18f, config);
+    assert(controller.down(handheld::Action::VolumeDown));
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 0.1f;
+    controller.update(0.016f, 0.18f, config);
+    assert(!controller.down(handheld::Action::VolumeDown));
+    // Volume is not navigation, and L1/R1 no longer change the step.
+    assert(!controller.down(handheld::Action::StepUp));
+    resetGamepad();
+    controller.update(0.016f, 0.18f, config);
+
+    // R2 is the left mouse button: the first pull reveals, the second clicks.
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+    controller.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(controller.virtualMouseActive());
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+    controller.update(0.016f, 0.18f, config);
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+    controller.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(io.MouseDown[ImGuiMouseButton_Left]);
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+    controller.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+
+    // R1 is the right mouse button while the cursor is visible.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_PRESS;
+    controller.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(io.MouseDown[ImGuiMouseButton_Right]);
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_RELEASE;
+    controller.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Right]);
+
+    // In the desktop frontend the D-pad does not hide the cursor...
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = GLFW_PRESS;
+    controller.update(0.016f, 0.18f, config, false);
+    assert(controller.virtualMouseActive());
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = GLFW_RELEASE;
+    controller.update(0.016f, 0.18f, config, false);
+
+    // ...while in the handheld frontend A confirms and restores focus mode.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_PRESS;
+    controller.update(0.016f, 0.18f, config);
+    assert(controller.pressed(handheld::Action::Confirm));
+    assert(controller.inputMode() == handheld::InputMode::GamepadNavigation);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_RELEASE;
+    controller.update(0.016f, 0.18f, config);
 
     ImGui::EndFrame();
     ImGui::DestroyContext();
-    std::puts("PASS: virtual mouse logic and merged native/gptokeyb Start input");
+    std::puts("PASS: virtual mouse, R2/R1 clicks with reveal, L1/L2 volume, Start long-press, merged gptokeyb input");
     return 0;
 }

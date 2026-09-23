@@ -156,7 +156,7 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldScannerStep"] = 100000.0;
     defConfig["handheldScannerDwellMs"] = 180;
     defConfig["handheldScannerThreshold"] = 12.0f;
-    defConfig["handheldScannerMode"] = 2; // AM
+    defConfig["handheldScannerMode"] = 1; // WFM, matching the 88-108 MHz default range
 
     // Menu
     defConfig["menuElements"] = json::array();

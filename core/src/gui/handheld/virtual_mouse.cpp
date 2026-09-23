@@ -69,8 +69,13 @@ void VirtualMouse::update(float deltaTime, float rightX, float rightY, float scr
     bool stickMoved = xAxis != 0.0f || yAxis != 0.0f;
     bool physicalMoved = std::abs(systemX - lastSystemX) > PHYSICAL_MOUSE_EPSILON ||
         std::abs(systemY - lastSystemY) > PHYSICAL_MOUSE_EPSILON;
+    bool anyButton = leftButton || rightButton;
+    bool buttonEdge = anyButton && !buttonsWereDown;
+    bool wasVisible = visible();
+    buttonsWereDown = anyButton;
 
     if (!config.enabled) {
+        revealHold = false;
         releaseButtons();
         inputMode = physicalMoved ? InputMode::PhysicalMouse : InputMode::GamepadNavigation;
         cursorVisible = false;
@@ -87,7 +92,12 @@ void VirtualMouse::update(float deltaTime, float rightX, float rightY, float scr
         inputMode = InputMode::GamepadNavigation;
         cursorVisible = false;
     }
-    else if (stickMoved) {
+    else if (stickMoved || buttonEdge) {
+        // Continue from wherever a physical mouse left the system cursor.
+        if (inputMode == InputMode::PhysicalMouse) {
+            cursorX = (float)systemX;
+            cursorY = (float)systemY;
+        }
         inputMode = InputMode::VirtualMouse;
         cursorVisible = true;
         idleTime = 0.0f;
@@ -99,6 +109,13 @@ void VirtualMouse::update(float deltaTime, float rightX, float rightY, float scr
         cursorX = (float)systemX;
         cursorY = (float)systemY;
     }
+
+    // A press on a hidden cursor only reveals it, so the user never clicks
+    // something they cannot see. Clicks start with the next press.
+    if (buttonEdge && !wasVisible) { revealHold = true; }
+    if (!anyButton) { revealHold = false; }
+    leftButton = leftButton && !revealHold;
+    rightButton = rightButton && !revealHold;
 
     if (inputMode == InputMode::VirtualMouse) {
         float curve = std::clamp(config.acceleration, 0.5f, 2.5f) + 1.0f;

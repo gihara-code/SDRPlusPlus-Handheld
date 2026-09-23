@@ -24,7 +24,7 @@
     "handheldScannerStep": 100000.0,
     "handheldScannerDwellMs": 180,
     "handheldScannerThreshold": 12.0,
-    "handheldScannerMode": 2,
+    "handheldScannerMode": 1,
     "uiScale": 1.0,
     "menuWidth": 300,
     "fftHeight": 200,

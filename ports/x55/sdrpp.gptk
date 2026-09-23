@@ -1,34 +1,35 @@
-# Powkiddy X55 fallback mapping. Native GLFW gamepads use the richer analog
-# controls directly. On firmwares that hide the pad from GLFW, gptokeyb mirrors
-# the same hybrid scheme with an OS mouse and keyboard events.
-left_analog_up = up
-left_analog_down = down
-left_analog_left = left
-left_analog_right = right
-right_analog_up = mouse_movement_up
-right_analog_down = mouse_movement_down
-right_analog_left = mouse_movement_left
-right_analog_right = mouse_movement_right
+# Default X55 mapping. SDR++ reads the pad natively through GLFW (sticks,
+# R2/R1 mouse buttons, everything). gptokeyb only mirrors buttons as keys
+# with the same meaning, so a button that a firmware hides from GLFW still
+# works without producing a second, different action. It also provides the
+# PortMaster exit hotkey.
+#
+# Sticks, R1/R2 and L3/R3 must not become arrows or mouse events here: that
+# would tune twice and click where the hidden cursor happens to be. They are
+# bound to F9-F12, which SDR++ ignores, so gptokeyb's defaults do not apply.
+# For firmwares where GLFW does not see the pad, use sdrpp-fallback.gptk
+# (see README, controls.cfg).
 up = up
 down = down
 left = left
 right = right
-a = mouse_left
+a = enter
 b = esc
 x = x
 y = p
-l1 = page_down
-r1 = page_up
-l2 = minus
-r2 = equals
 start = m
-back = end
-l3 = enter
-r3 = mouse_right
-deadzone_mode = scaled_radial
-deadzone = 2000
-deadzone_scale = 6
-deadzone_delay = 16
-mouse_scale = 8192
-mouse_slow_scale = 25
-dpad_mouse_step = 4
+back = f1
+l1 = equals
+l2 = minus
+r1 = f11
+r2 = f11
+l3 = f12
+r3 = f12
+left_analog_up = f9
+left_analog_down = f9
+left_analog_left = f9
+left_analog_right = f9
+right_analog_up = f10
+right_analog_down = f10
+right_analog_left = f10
+right_analog_right = f10

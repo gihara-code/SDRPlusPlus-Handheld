@@ -1,4 +1,4 @@
-# SDR++ X55 — Handheld UI experimental 0.5
+# SDR++ X55 — Handheld UI experimental 0.6
 
 Porte inicial do SDR++ 1.1.0 para Powkiddy X55 (ARM64, 1280×720), ROCKNIX
 e PortMaster. Base: commit `052167962dbf9adc2a02825f2f428e7613255d50`.
@@ -25,8 +25,17 @@ Os valores iniciais são 1280×720, escala 100%, FFT de 8192 pontos e 15 atualiz
 
 ## Controles da Handheld UI
 
-O launcher do X55 já usa `--handheld`. Em uma instalação comum, inicie com
-`sdrpp --handheld`; use `sdrpp --desktop` para forçar a interface clássica.
+A interface usada é a salva em `conf/config.json` (`handheldUI`, ativada na
+primeira execução). Para alternar entre Handheld e desktop:
+
+- **segure Start por 1 segundo**, em qualquer uma das duas interfaces;
+- ou, na Handheld, **Settings → Desktop UI**; no desktop, **Display →
+  Switch to Handheld UI**.
+
+A escolha é salva e vale na próxima inicialização. Ao atualizar de uma versão
+anterior, a primeira execução da 0.6 abre na Handheld uma única vez (até a 0.5
+o launcher forçava essa interface). Em uma instalação comum,
+`sdrpp --handheld` ou `sdrpp --desktop` forçam uma interface só naquela sessão.
 
 | Controle | Ação |
 |---|---|
@@ -35,16 +44,21 @@ O launcher do X55 já usa `--handheld`. Em uma instalação comum, inicie com
 | Analógico esquerdo X | Sintonização contínua com aceleração |
 | Analógico esquerdo Y | Rolar menus quando o mouse virtual estiver ativo |
 | Analógico direito | Mover o cursor virtual; ativa automaticamente o modo mouse |
-| A | Abrir/confirmar pelo foco ou clicar e arrastar no modo mouse |
+| R2 | Clique esquerdo do mouse virtual (segurar = arrastar) |
+| R1 | Clique direito do mouse virtual |
+| A | Abrir/confirmar pelo foco; volta ao modo foco se o cursor estiver ativo |
 | B | Voltar |
 | X | Próxima largura de filtro; durante scanner: salvar frequência |
 | Y | Abrir presets; em Presets, salvar estação atual |
-| L1 / R1 | Diminuir/aumentar passo de sintonia |
-| L2 / R2 | Diminuir/aumentar volume |
+| L1 / L2 | Aumentar/diminuir volume |
 | Select | Mute |
-| Start | Menu principal |
-| R3 | Clique direito no modo mouse virtual |
+| Start | Menu principal; segurar 1 s alterna Handheld/desktop |
 | Atalho de saída do PortMaster | Encerrar (normalmente Select + Start) |
+
+Os cliques em R2/R1 só acontecem com o cursor visível: se ele estiver
+oculto, o primeiro toque apenas o mostra, e o clique vem no toque seguinte.
+Mouse virtual, volume, mute e o atalho de Start também funcionam na
+interface desktop; lá o direcional não oculta o cursor.
 
 O menu principal oferece Radio, Presets, Scanner, Source, Audio, Display,
 Settings, Start/Stop e Exit. Presets usam o Frequency Manager real. O scanner
@@ -63,10 +77,23 @@ Em **Settings** é possível ligar/desligar o mouse virtual e ajustar
 sensibilidade, deadzone, aceleração, tamanho do cursor e ocultação automática.
 Essas opções também são persistidas em `conf/config.json`.
 
-O caminho principal lê o gamepad diretamente pelo GLFW. Se um firmware não
-expuser o controle dessa forma, o arquivo `sdrpp.gptk` mantém o fallback:
-analógico direito como mouse, A como clique esquerdo, R3 como clique direito,
-direcional como foco e L3 como confirmação por teclado.
+O caminho principal lê o gamepad diretamente pelo GLFW. O `sdrpp.gptk`
+padrão só espelha botões como teclas de mesmo significado (caso o firmware
+esconda algum botão do GLFW) e fornece o atalho de saída; analógicos, R1/R2 e
+L3/R3 ficam só com o GLFW, para não sintonizar duas vezes nem clicar onde o
+cursor oculto estiver.
+
+Se um firmware não expuser o controle ao GLFW (o `log.txt` mostra
+`Handheld input: native gamepad not detected` e aparece um aviso na tela),
+crie `sdrpp-x55/controls.cfg` com:
+
+```bash
+GPTK_PROFILE=fallback
+```
+
+O launcher passa a usar `sdrpp-fallback.gptk`: analógico direito como mouse
+do sistema, R2 clique esquerdo, R1 clique direito, analógico esquerdo como
+direcional.
 
 ## Estado da validação
 
@@ -78,8 +105,9 @@ e a ausência de crash quando nenhum dispositivo de áudio está disponível.
 **A base 0.4 foi validada no X55 real:** inicialização pelo PortMaster,
 Westonpack/GL4ES, áudio sem cortes, receptores RTL-SDR genéricos e RTL-SDR Blog
 V4. Ela está preservada em `backups/x55/sdrpp-x55-stable-0.4/` no repositório.
-**Ainda pendente para 0.5:** validar no aparelho o mouse virtual, o mapeamento
-do gamepad, a legibilidade da nova UI e o scanner. A configuração de FFT é um
+**Ainda pendente (0.5 e 0.6):** validar no aparelho o mouse virtual com
+R2/R1, o mapeamento do gamepad com o novo `sdrpp.gptk`, a alternância
+Handheld/desktop, a legibilidade da UI e o scanner. A configuração de FFT é um
 ponto de partida, não uma medição de desempenho.
 
 O pacote usa librtlsdr 2.0.3, com suporte ao RTL-SDR Blog V4 e liberação
@@ -152,6 +180,19 @@ da imagem local original. O build registra o ID efetivamente usado.
 - Encerramento com erro quando GLFW não consegue criar uma janela/contexto.
 - Loader OpenGL do ImGui compatível com GL4ES preloaded e contextos OpenGL 2.1.
 - Scripts de build, pacote, controles e configuração específicos do X55.
+
+### 0.6 (em desenvolvimento)
+
+- Cliques do mouse virtual em R2/R1, volume em L1/L2, Start longo alterna a
+  interface; gamepad e mouse virtual também na interface desktop.
+- Perfil gptokeyb mínimo por padrão e `sdrpp-fallback.gptk` opcional.
+- Arrastar o waterfall no modo Handheld agora sintoniza o receptor.
+- Scanner: retomada não prende mais na mesma estação; início/fim sempre
+  válidos; passo pela tabela de passos; modo padrão WFM.
+- O perfil de rádio não é mais reaplicado a cada inicialização (ganho
+  manual e filtro são preservados).
+- Frequency Manager: lista criada pela Handheld aparece de imediato no
+  desktop; entradas incompletas não derrubam o programa.
 
 SDR++ é GPL-3.0; veja `licenses/` no pacote e `license` no código-fonte.
 

@@ -23,6 +23,17 @@ mkdir -p conf || exit 1
 if [ ! -f conf/config.json ]; then
     cp config.default.json conf/config.json || exit 1
 fi
+# One-time migration to 0.6: earlier launchers forced --handheld, so a config
+# may hold handheldUI=false (filled in by SDR++) without the user choosing it.
+# From now on the saved choice is respected.
+if [ ! -f conf/.frontend-0.6 ]; then
+    if grep -q '"handheldUI"' conf/config.json; then
+        sed -i 's/"handheldUI": *false/"handheldUI": true/' conf/config.json
+    else
+        sed -i '1s/^{$/{ "handheldUI": true,/' conf/config.json
+    fi
+    touch conf/.frontend-0.6
+fi
 chmod +x sdrpp.aarch64 run-app.sh
 
 weston_dir=/tmp/weston
@@ -30,6 +41,15 @@ weston_runtime=weston_pkg_0.2
 WESTON_MODE="headless noop kiosk crusty_glx_gl4es"
 [ ! -f graphics.cfg ] || source ./graphics.cfg
 read -r -a weston_options <<< "$WESTON_MODE"
+
+# SDR++ reads the gamepad natively. Set GPTK_PROFILE=fallback in controls.cfg
+# only on firmwares where it does not (see README).
+GPTK_PROFILE=native
+[ ! -f controls.cfg ] || source ./controls.cfg
+case "$GPTK_PROFILE" in
+    fallback) gptk_file=sdrpp-fallback.gptk ;;
+    *) gptk_file=sdrpp.gptk ;;
+esac
 
 if [ ! -f "$controlfolder/libs/$weston_runtime.squashfs" ]; then
     $ESUDO "$controlfolder/harbourmaster" --quiet --no-check \
@@ -51,7 +71,7 @@ cleanup() {
 trap cleanup EXIT
 
 pm_platform_helper "$GAMEDIR/sdrpp.aarch64"
-$GPTOKEYB "sdrpp.aarch64" -c "$GAMEDIR/sdrpp.gptk" &
+$GPTOKEYB "sdrpp.aarch64" -c "$GAMEDIR/$gptk_file" &
 
 $ESUDO env CRUSTY_RESOLUTION=1280x720 CRUSTY_SHOW_CURSOR=1 \
     LIBGL_ES=2 LIBGL_GL=21 LIBGL_NOHIGHP=1 LIBGL_NOBANNER=1 \

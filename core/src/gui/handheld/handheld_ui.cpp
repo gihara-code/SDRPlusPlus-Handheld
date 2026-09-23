@@ -25,6 +25,18 @@ constexpr double TUNING_STEPS[] = {
     250000.0, 500000.0, 1000000.0
 };
 
+constexpr int TUNING_STEP_COUNT = sizeof(TUNING_STEPS) / sizeof(TUNING_STEPS[0]);
+
+// Moves to the neighbouring entry of TUNING_STEPS, starting from the entry
+// nearest to an arbitrary value, so up/down always retrace the same values.
+double nextTuningStep(double current, int direction) {
+    int nearest = 0;
+    for (int i = 1; i < TUNING_STEP_COUNT; ++i) {
+        if (std::abs(TUNING_STEPS[i] - current) < std::abs(TUNING_STEPS[nearest] - current)) { nearest = i; }
+    }
+    return TUNING_STEPS[std::clamp(nearest + direction, 0, TUNING_STEP_COUNT - 1)];
+}
+
 int directionFromInput(const handheld::ControllerInput& input) {
     if (input.repeated(Action::Left)) { return -1; }
     if (input.repeated(Action::Right)) { return 1; }
@@ -48,12 +60,42 @@ void HandheldUI::init() {
     loadSettings();
     if (core::args["handheld"].b()) { enabled = true; }
     if (core::args["desktop"].b()) { enabled = false; }
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard;
+    // Focus is managed by ControllerInput. ImGui's own gamepad navigation
+    // would claim L1/R1/L2/R2, which are volume and mouse buttons here.
+    ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
     radio.setInterfaceName(gui::mainWindow.getSelectedVFO());
     sourceControls.refresh();
     if (radio.available()) { radio.setTuningStep((int)tuningStep); }
-    if (enabled && profileIndex >= 0 && profileIndex < (int)handheld::radioProfiles().size() - 1) { applyProfile(); }
+    // The radio and source modules restore their own saved state. Applying
+    // the profile here would discard manual gain and filter changes.
     flog::info("Handheld UI: {0}", enabled ? "ON" : "OFF");
+}
+
+void HandheldUI::processInput() {
+    float deltaTime = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+    input.update(deltaTime, deadzone, virtualMouseConfig, enabled);
+
+    int gamepadState = input.connected() ? 1 : 0;
+    if (gamepadState != loggedGamepadState) {
+        loggedGamepadState = gamepadState;
+        flog::info("Handheld input: native gamepad {0}", gamepadState ? "detected" : "not detected");
+    }
+    if (enabled && !gamepadHintShown && !input.connected() && ImGui::GetTime() > 3.0) {
+        gamepadHintShown = true;
+        showToast("NO NATIVE GAMEPAD - SEE README (FALLBACK CONTROLS)");
+    }
+
+    handleAudioButtons();
+
+    if (input.longPressed(Action::Menu)) {
+        setEnabled(!enabled);
+        showToast(enabled ? "HANDHELD UI" : "DESKTOP UI - HOLD START TO RETURN");
+    }
+}
+
+void HandheldUI::drawOverlay() {
+    drawToast();
+    input.drawVirtualMouse(virtualMouseConfig);
 }
 
 void HandheldUI::loadSettings() {
@@ -110,17 +152,53 @@ void HandheldUI::saveSetting(const char* name, int value) {
 }
 
 void HandheldUI::setEnabled(bool value, bool persist) {
-    enabled = value;
     if (persist) { saveSetting("handheldUI", value); }
-    if (!value) {
-        input.deactivateVirtualMouse();
+    if (value == enabled) { return; }
+    enabled = value;
+    if (value) {
+        // Remember the desktop layout so it can be restored on the way back.
+        desktopFFTHeight = gui::waterfall.getFFTHeight();
+        core::configManager.acquire();
+        desktopWaterfallVisible = core::configManager.conf["showWaterfall"];
+        core::configManager.release();
+        screen = Screen::Main;
+        selection = 0;
+    }
+    else {
+        scannerRunning = false;
+        scannerHolding = false;
         gui::waterfall.setFFTHeight(desktopFFTHeight);
         if (desktopWaterfallVisible) { gui::waterfall.showWaterfall(); }
         else { gui::waterfall.hideWaterfall(); }
         gui::mainWindow.lockWaterfallControls = false;
-        appliedFFTHeight = -1;
-        waterfallVisibilityApplied = false;
     }
+    appliedFFTHeight = -1;
+    waterfallVisibilityApplied = false;
+}
+
+void HandheldUI::markCustomProfile() {
+    int custom = (int)handheld::radioProfiles().size() - 1;
+    if (profileIndex == custom) { return; }
+    profileIndex = custom;
+    saveSetting("handheldRadioProfile", profileIndex);
+}
+
+void HandheldUI::setTunerAgc(bool value) {
+    sourceControls.setAgc(value);
+    markCustomProfile();
+}
+
+void HandheldUI::changeGain(int direction) {
+    if (sourceControls.agc()) { return; }
+    sourceControls.changeGain(direction);
+    markCustomProfile();
+}
+
+void HandheldUI::scannerAdvance() {
+    double next = gui::mainWindow.getTunedFrequency() + scannerStep;
+    if (next > scannerEnd) { next = scannerStart; }
+    gui::mainWindow.tuneTo(next);
+    scannerNextAt = ImGui::GetTime() + scannerDwellMs / 1000.0;
 }
 
 void HandheldUI::showToast(const std::string& message) {
@@ -137,17 +215,8 @@ void HandheldUI::tuneSteps(int count) {
 
 void HandheldUI::changeStep(int direction) {
     if (!direction) { return; }
-    int nearest = 0;
-    double nearestDistance = std::abs(TUNING_STEPS[0] - tuningStep);
-    for (int i = 1; i < (int)(sizeof(TUNING_STEPS) / sizeof(TUNING_STEPS[0])); ++i) {
-        double distance = std::abs(TUNING_STEPS[i] - tuningStep);
-        if (distance < nearestDistance) { nearest = i; nearestDistance = distance; }
-    }
-    const int count = sizeof(TUNING_STEPS) / sizeof(TUNING_STEPS[0]);
-    nearest = std::clamp(nearest + direction, 0, count - 1);
-    tuningStep = TUNING_STEPS[nearest];
-    profileIndex = handheld::radioProfiles().size() - 1;
-    saveSetting("handheldRadioProfile", profileIndex);
+    tuningStep = nextTuningStep(tuningStep, direction);
+    markCustomProfile();
     radio.setTuningStep((int)tuningStep);
     saveSetting("handheldStep", tuningStep);
     showToast("STEP " + handheld::widgets::formatBandwidth(tuningStep));
@@ -157,8 +226,7 @@ void HandheldUI::changeMode(int direction) {
     if (!direction || !radio.available()) { return; }
     int value = (radio.mode() + direction + RADIO_IFACE_MODE_COUNT) % RADIO_IFACE_MODE_COUNT;
     radio.setMode(value);
-    profileIndex = handheld::radioProfiles().size() - 1;
-    saveSetting("handheldRadioProfile", profileIndex);
+    markCustomProfile();
     tuningStep = std::max(1, radio.tuningStep());
     saveSetting("handheldStep", tuningStep);
     showToast("MODE " + radio.modeName());
@@ -175,8 +243,7 @@ void HandheldUI::changeBandwidth(int direction) {
     }
     nearest = std::clamp(nearest + direction, 0, (int)presets.size() - 1);
     radio.setBandwidth(presets[nearest]);
-    profileIndex = handheld::radioProfiles().size() - 1;
-    saveSetting("handheldRadioProfile", profileIndex);
+    markCustomProfile();
     showToast("BW " + handheld::widgets::formatBandwidth(radio.bandwidth()));
 }
 
@@ -209,12 +276,12 @@ void HandheldUI::adjustQuickValue(int direction) {
         case 3: radio.setSquelchEnabled(direction > 0); break;
         case 4: radio.setSquelchLevel(std::clamp(radio.squelchLevel() + direction * 2.0f, -100.0f, 0.0f)); break;
         case 5:
-            sourceControls.setAgc(direction > 0);
+            setTunerAgc(direction > 0);
             showToast(sourceControls.agc() ? "GAIN AUTO" : "GAIN MANUAL");
             break;
         case 6:
             if (!sourceControls.agc()) {
-                sourceControls.changeGain(direction);
+                changeGain(direction);
                 char gain[48]; std::snprintf(gain, sizeof(gain), "GAIN %.1f dB", sourceControls.gainDb());
                 showToast(gain);
             }
@@ -222,26 +289,27 @@ void HandheldUI::adjustQuickValue(int direction) {
     }
 }
 
-void HandheldUI::updateReceiverState(float deltaTime) {
-    radio.setInterfaceName(gui::mainWindow.getSelectedVFO());
-    sourceControls.refresh();
-    sigpath::vfoManager.updateFromWaterfall(&gui::waterfall);
-
+void HandheldUI::handleAudioButtons() {
     std::string stream = gui::mainWindow.getSelectedVFO();
     if (stream.empty()) { stream = "Radio"; }
-    if (input.repeated(Action::VolumeDown) && sigpath::sinkManager.streamExists(stream)) {
-        sigpath::sinkManager.setStreamVolume(stream, sigpath::sinkManager.getStreamVolume(stream) - 0.05f);
-        char value[32]; std::snprintf(value, sizeof(value), "VOLUME %.0f%%", sigpath::sinkManager.getStreamVolume(stream) * 100.0f); showToast(value);
+    if (!sigpath::sinkManager.streamExists(stream)) { return; }
+    int volumeDirection = (input.repeated(Action::VolumeUp) ? 1 : 0) - (input.repeated(Action::VolumeDown) ? 1 : 0);
+    if (volumeDirection) {
+        sigpath::sinkManager.setStreamVolume(stream, sigpath::sinkManager.getStreamVolume(stream) + volumeDirection * 0.05f);
+        char value[32];
+        std::snprintf(value, sizeof(value), "VOLUME %.0f%%", sigpath::sinkManager.getStreamVolume(stream) * 100.0f);
+        showToast(value);
     }
-    if (input.repeated(Action::VolumeUp) && sigpath::sinkManager.streamExists(stream)) {
-        sigpath::sinkManager.setStreamVolume(stream, sigpath::sinkManager.getStreamVolume(stream) + 0.05f);
-        char value[32]; std::snprintf(value, sizeof(value), "VOLUME %.0f%%", sigpath::sinkManager.getStreamVolume(stream) * 100.0f); showToast(value);
-    }
-    if (input.pressed(Action::Mute) && sigpath::sinkManager.streamExists(stream)) {
+    if (input.pressed(Action::Mute)) {
         bool muted = !sigpath::sinkManager.getStreamMuted(stream);
         sigpath::sinkManager.setStreamMuted(stream, muted);
         showToast(muted ? "MUTED" : "AUDIO ON");
     }
+}
+
+void HandheldUI::updateReceiverState(float deltaTime) {
+    radio.setInterfaceName(gui::mainWindow.getSelectedVFO());
+    sourceControls.refresh();
 
     if (screen != Screen::Main) { return; }
 
@@ -254,7 +322,7 @@ void HandheldUI::updateReceiverState(float deltaTime) {
     if (input.pressed(Action::Alt)) { changeBandwidth(1); }
     if (input.pressed(Action::Favorite)) { screen = Screen::Presets; selection = 0; }
     if (input.pressed(Action::Confirm)) { screen = Screen::Quick; selection = 0; }
-    if (input.pressed(Action::Menu)) { screen = Screen::Menu; selection = 0; }
+    if (input.tapped(Action::Menu)) { screen = Screen::Menu; selection = 0; }
 
     // The left stick accelerates through tuning steps without blocking the DSP.
     float axis = input.tuneAxis();
@@ -272,7 +340,6 @@ void HandheldUI::updateReceiverState(float deltaTime) {
 
 void HandheldUI::draw() {
     float deltaTime = std::min(ImGui::GetIO().DeltaTime, 0.1f);
-    input.update(deltaTime, deadzone, virtualMouseConfig);
     updateReceiverState(deltaTime);
 
     ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -299,8 +366,7 @@ void HandheldUI::draw() {
         case Screen::Settings: drawSettings(); break;
         case Screen::ExitConfirm: drawExitConfirm(); break;
     }
-    drawToast();
-    input.drawVirtualMouse(virtualMouseConfig);
+    drawOverlay();
     ImGui::End();
 
     if (style::handheldFont) { ImGui::PopFont(); }
@@ -370,7 +436,7 @@ void HandheldUI::drawMain() {
     ImGui::EndChild();
 
     if (showHints) {
-        handheld::widgets::footer("A QUICK   X BW   Y PRESETS   SELECT MUTE   START MENU", footerHeight);
+        handheld::widgets::footer("A QUICK   X BW   Y PRESETS   L1/L2 VOL   START MENU (HOLD: DESKTOP)", footerHeight);
     }
 }
 
@@ -382,11 +448,11 @@ void HandheldUI::drawQuick() {
     auto activate = [&](int index) {
         selection = index;
         if (index == 3) { radio.setSquelchEnabled(!radio.squelchEnabled()); }
-        else if (index == 5) { sourceControls.setAgc(!sourceControls.agc()); }
+        else if (index == 5) { setTunerAgc(!sourceControls.agc()); }
         else { adjustQuickValue(1); }
     };
     if (input.pressed(Action::Confirm)) { activate(selection); }
-    if (input.pressed(Action::Back) || input.pressed(Action::Menu)) { screen = Screen::Main; }
+    if (input.pressed(Action::Back) || input.tapped(Action::Menu)) { screen = Screen::Main; }
 
     float row = 59.0f * std::max(0.65f, ImGui::GetIO().DisplaySize.y / 720.0f);
     if (handheld::widgets::menuRow("Mode", radio.modeName(), selection == 0, row)) { activate(0); }
@@ -403,7 +469,7 @@ void HandheldUI::drawQuick() {
         else { std::snprintf(gain, sizeof(gain), "%.1f dB", sourceControls.gainDb()); }
         if (handheld::widgets::menuRow("RF gain", gain, selection == 6, row)) { activate(6); }
     }
-    handheld::widgets::footer("DPAD CHANGE   A SELECT/CLICK   B BACK", 48.0f);
+    handheld::widgets::footer("DPAD CHANGE   A SELECT   R2 CLICK   B BACK", 48.0f);
 }
 
 void HandheldUI::drawMainMenu() {
@@ -411,7 +477,7 @@ void HandheldUI::drawMainMenu() {
     constexpr int count = sizeof(entries) / sizeof(entries[0]);
     drawTitle("SDR++ HANDHELD");
     moveSelection(input, selection, count);
-    if (input.pressed(Action::Back) || input.pressed(Action::Menu)) { screen = Screen::Main; return; }
+    if (input.pressed(Action::Back) || input.tapped(Action::Menu)) { screen = Screen::Main; return; }
     auto activate = [&](int index) {
         selection = index;
         if (index == 7) {
@@ -447,7 +513,7 @@ void HandheldUI::drawRadio() {
         selection = index;
         if (index == 0) { changeProfile(1); }
         else if (index == 4) { radio.setSquelchEnabled(!radio.squelchEnabled()); }
-        else if (index == 6) { sourceControls.setAgc(!sourceControls.agc()); }
+        else if (index == 6) { setTunerAgc(!sourceControls.agc()); }
         else {
             int savedSelection = selection;
             selection--;
@@ -527,7 +593,7 @@ void HandheldUI::drawPresets() {
             if (handheld::widgets::menuRow(label.c_str(), handheld::widgets::formatFrequency(bookmarks[i].frequency), selection == i, 58.0f)) { tunePreset(i); }
         }
     }
-    handheld::widgets::footer("A TUNE/CLICK   Y SAVE   X REMOVE   B BACK", 48.0f);
+    handheld::widgets::footer("A TUNE   Y SAVE   X REMOVE   B BACK", 48.0f);
 }
 
 void HandheldUI::drawScanner() {
@@ -537,9 +603,17 @@ void HandheldUI::drawScanner() {
     auto adjustValue = [&](int index, int direction) {
         selection = index;
         switch (index) {
-            case 1: scannerStart = std::max(0.0, scannerStart + direction * scannerStep); saveSetting("handheldScannerStart", scannerStart); break;
+            case 1:
+                scannerStart = std::max(0.0, scannerStart + direction * scannerStep);
+                saveSetting("handheldScannerStart", scannerStart);
+                // Keep the range valid: raising Start past End drags End along.
+                if (scannerEnd < scannerStart) {
+                    scannerEnd = scannerStart;
+                    saveSetting("handheldScannerEnd", scannerEnd);
+                }
+                break;
             case 2: scannerEnd = std::max(scannerStart, scannerEnd + direction * scannerStep); saveSetting("handheldScannerEnd", scannerEnd); break;
-            case 3: scannerStep = std::max(1.0, scannerStep + direction * std::max(1000.0, scannerStep * 0.25)); saveSetting("handheldScannerStep", scannerStep); break;
+            case 3: scannerStep = nextTuningStep(scannerStep, direction); saveSetting("handheldScannerStep", scannerStep); break;
             case 4: scannerMode = (scannerMode + direction + RADIO_IFACE_MODE_COUNT) % RADIO_IFACE_MODE_COUNT; saveSetting("handheldScannerMode", scannerMode); break;
             case 5: scannerDwellMs = std::clamp(scannerDwellMs + direction * 20, 40, 2000); saveSetting("handheldScannerDwellMs", scannerDwellMs); break;
             case 6: scannerThreshold = std::clamp(scannerThreshold + direction, -20.0f, 80.0f); saveSetting("handheldScannerThreshold", scannerThreshold); break;
@@ -547,18 +621,25 @@ void HandheldUI::drawScanner() {
     };
     auto activate = [&](int index) {
         selection = index;
-        if (scannerRunning && index == 0) {
-            scannerHolding = !scannerHolding;
-            showToast(scannerHolding ? "SCAN HOLD" : "SCAN RESUMED");
+        if (scannerRunning && index == 0 && scannerHolding) {
+            // Leave the held station immediately; re-checking it first
+            // would hold on the same signal again.
+            scannerHolding = false;
+            scannerArmed = false;
+            scannerAdvance();
+            showToast("SCAN RESUMED");
+        }
+        else if (scannerRunning && index == 0) {
+            scannerHolding = true;
+            showToast("SCAN HOLD");
         }
         else if (index == 0) {
             scannerRunning = true;
             scannerHolding = false;
+            scannerArmed = true;
             radio.setMode(scannerMode);
-            if (scannerRunning) {
-                gui::mainWindow.tuneTo(scannerStart);
-                scannerNextAt = ImGui::GetTime() + scannerDwellMs / 1000.0;
-            }
+            gui::mainWindow.tuneTo(scannerStart);
+            scannerNextAt = ImGui::GetTime() + scannerDwellMs / 1000.0;
         }
         else { adjustValue(index, 1); }
     };
@@ -588,17 +669,16 @@ void HandheldUI::drawScanner() {
         else { screen = Screen::Menu; selection = 2; }
     }
 
-    if (scannerRunning && ImGui::GetTime() >= scannerNextAt) {
-        if (!scannerHolding && gui::waterfall.selectedVFOSNR >= scannerThreshold) {
+    if (scannerRunning && !scannerHolding && ImGui::GetTime() >= scannerNextAt) {
+        bool signal = gui::waterfall.selectedVFOSNR >= scannerThreshold;
+        if (signal && scannerArmed) {
             scannerHolding = true;
             showToast("SIGNAL FOUND");
         }
-        if (!scannerHolding) {
-            double next = gui::mainWindow.getTunedFrequency() + scannerStep;
-            if (next > scannerEnd) { next = scannerStart; }
-            gui::mainWindow.tuneTo(next);
+        else {
+            if (!signal) { scannerArmed = true; }
+            scannerAdvance();
         }
-        scannerNextAt = ImGui::GetTime() + scannerDwellMs / 1000.0;
     }
 
     static const char* modeNames[] = { "NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW" };
@@ -625,8 +705,8 @@ void HandheldUI::drawSource() {
         int control = index - names.size();
         if (control == 0 && gui::mainWindow.isPlaying()) { showToast("STOP RECEIVER TO CHANGE SAMPLE RATE"); }
         else if (control == 0) { sourceControls.changeSampleRate(direction); }
-        else if (control == 1) { sourceControls.setAgc(direction > 0); }
-        else if (control == 2 && !sourceControls.agc()) { sourceControls.changeGain(direction); }
+        else if (control == 1) { setTunerAgc(direction > 0); }
+        else if (control == 2) { changeGain(direction); }
     };
     auto activate = [&](int index) {
         sourceSelection = index;
@@ -638,7 +718,7 @@ void HandheldUI::drawSource() {
                 showToast("SOURCE " + names[index]);
             }
         }
-        else if (index == (int)names.size() + 1) { sourceControls.setAgc(!sourceControls.agc()); }
+        else if (index == (int)names.size() + 1) { setTunerAgc(!sourceControls.agc()); }
         else { adjustControl(index, 1); }
     };
     int direction = directionFromInput(input);
@@ -757,7 +837,10 @@ void HandheldUI::drawSettings() {
                 saveSetting("handheldAutoHideCursor", virtualMouseConfig.autoHide);
                 break;
             case 10:
-                if (activate) { setEnabled(false); }
+                if (activate) {
+                    setEnabled(false);
+                    showToast("DESKTOP UI - HOLD START TO RETURN");
+                }
                 break;
         }
     };
@@ -784,7 +867,7 @@ void HandheldUI::drawSettings() {
     std::snprintf(value, sizeof(value), "%.2fx", virtualMouseConfig.cursorSize);
     if (handheld::widgets::menuRow("Cursor size", value, selection == 8, row)) { changeValue(8, 1, true); }
     if (handheld::widgets::menuRow("Auto-hide cursor", onOff(virtualMouseConfig.autoHide), selection == 9, row)) { changeValue(9, 1, true); }
-    if (handheld::widgets::menuRow("Classic desktop UI", "SWITCH", selection == 10, row)) { changeValue(10, 1, true); }
+    if (handheld::widgets::menuRow("Desktop UI (or hold START)", "SWITCH", selection == 10, row)) { changeValue(10, 1, true); }
 }
 
 void HandheldUI::drawExitConfirm() {

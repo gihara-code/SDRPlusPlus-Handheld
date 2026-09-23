@@ -258,25 +258,10 @@ void MainWindow::vfoAddedHandler(VFOManager::VFO* vfo, void* ctx) {
     sigpath::vfoManager.setCenterOffset(name, _this->initComplete ? newOffset : offset);
 }
 
-void MainWindow::draw() {
-    // Autostart belongs to the receiver, not to either frontend.
-    if (autostart) {
-        autostart = false;
-        setPlayState(true);
-    }
-
-    if (gui::handheldUI.isEnabled()) {
-        gui::handheldUI.draw();
-        return;
-    }
-
-    ImGui::Begin("Main", NULL, WINDOW_FLAGS);
-    ImVec4 textCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-
+void MainWindow::handleTuningEvents() {
     ImGui::WaterfallVFO* vfo = NULL;
-    if (gui::waterfall.selectedVFO != "") {
-        vfo = gui::waterfall.vfos[gui::waterfall.selectedVFO];
-    }
+    auto it = gui::waterfall.vfos.find(gui::waterfall.selectedVFO);
+    if (it != gui::waterfall.vfos.end()) { vfo = it->second; }
 
     // Handle VFO movement
     if (vfo != NULL) {
@@ -331,6 +316,33 @@ void MainWindow::draw() {
         core::configManager.acquire();
         core::configManager.conf["frequency"] = gui::waterfall.getCenterFrequency();
         core::configManager.release(true);
+    }
+}
+
+void MainWindow::draw() {
+    // Autostart belongs to the receiver, not to either frontend.
+    if (autostart) {
+        autostart = false;
+        setPlayState(true);
+    }
+
+    // Gamepad input and the Start long-press are handled in both frontends.
+    gui::handheldUI.processInput();
+
+    // Waterfall clicks and drags must reach the tuner in both frontends.
+    handleTuningEvents();
+
+    if (gui::handheldUI.isEnabled()) {
+        gui::handheldUI.draw();
+        return;
+    }
+
+    ImGui::Begin("Main", NULL, WINDOW_FLAGS);
+    ImVec4 textCol = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+
+    ImGui::WaterfallVFO* vfo = NULL;
+    if (gui::waterfall.selectedVFO != "") {
+        vfo = gui::waterfall.vfos[gui::waterfall.selectedVFO];
     }
 
     int _fftHeight = gui::waterfall.getFFTHeight();
@@ -673,6 +685,9 @@ void MainWindow::draw() {
     if (demoWindow) {
         ImGui::ShowDemoWindow();
     }
+
+    // Virtual cursor and notifications stay available in the desktop frontend.
+    gui::handheldUI.drawOverlay();
 }
 
 void MainWindow::setPlayState(bool _playing) {

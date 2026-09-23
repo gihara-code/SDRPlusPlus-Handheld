@@ -17,21 +17,34 @@ static float filterAxis(float value, float deadzone) {
     return std::copysign(std::min(scaled, 1.0f), value);
 }
 
+// GLFW reports triggers from -1 (released) to +1 (fully pressed). Separate
+// press/release thresholds keep a half-pressed trigger from chattering.
+static bool triggerDown(float value, bool wasDown) {
+    return wasDown ? value > 0.2f : value > 0.5f;
+}
+
 void ControllerInput::set(Action action, bool isDown, float deltaTime) {
     ButtonState& state = buttons[static_cast<size_t>(action)];
     state.pressed = isDown && !state.down;
+    state.released = !isDown && state.down;
     state.repeated = state.pressed;
+    state.longPressed = false;
 
     if (isDown) {
         if (!state.down) {
             state.heldFor = 0.0f;
             state.nextRepeat = 0.32f;
+            state.longFired = false;
         }
         else {
             state.heldFor += deltaTime;
             if (state.heldFor >= state.nextRepeat) {
                 state.repeated = true;
                 state.nextRepeat += 0.095f;
+            }
+            if (!state.longFired && state.heldFor >= LONG_PRESS_SECONDS) {
+                state.longPressed = true;
+                state.longFired = true;
             }
         }
     }
@@ -42,12 +55,12 @@ void ControllerInput::set(Action action, bool isDown, float deltaTime) {
     state.down = isDown;
 }
 
-void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouseConfig& mouseConfig) {
+void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouseConfig& mouseConfig, bool focusNavigation) {
     std::array<bool, static_cast<size_t>(Action::Count)> values{};
     leftX = leftY = rightX = rightY = 0.0f;
     gamepadConnected = false;
-    bool rawConfirm = false;
-    bool rawRightClick = false;
+    bool leftClick = false;
+    bool rightClick = false;
 
 #ifndef __ANDROID__
     GLFWgamepadstate pad{};
@@ -64,58 +77,59 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         values[(size_t)Action::Down] = button(GLFW_GAMEPAD_BUTTON_DPAD_DOWN);
         values[(size_t)Action::Left] = button(GLFW_GAMEPAD_BUTTON_DPAD_LEFT);
         values[(size_t)Action::Right] = button(GLFW_GAMEPAD_BUTTON_DPAD_RIGHT);
-        rawConfirm = button(GLFW_GAMEPAD_BUTTON_A);
-        rawRightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB);
+        values[(size_t)Action::Confirm] = button(GLFW_GAMEPAD_BUTTON_A);
         values[(size_t)Action::Back] = button(GLFW_GAMEPAD_BUTTON_B);
         values[(size_t)Action::Alt] = button(GLFW_GAMEPAD_BUTTON_X);
         values[(size_t)Action::Favorite] = button(GLFW_GAMEPAD_BUTTON_Y);
         values[(size_t)Action::Menu] = button(GLFW_GAMEPAD_BUTTON_START);
         values[(size_t)Action::Mute] = button(GLFW_GAMEPAD_BUTTON_BACK);
-        values[(size_t)Action::StepDown] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
-        values[(size_t)Action::StepUp] = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
-        values[(size_t)Action::VolumeDown] = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] > 0.35f;
-        values[(size_t)Action::VolumeUp] = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] > 0.35f;
+        values[(size_t)Action::VolumeUp] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+        leftTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], leftTriggerDown);
+        values[(size_t)Action::VolumeDown] = leftTriggerDown;
+        // Mouse buttons sit under the right index finger, next to the right stick.
+        rightTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], rightTriggerDown);
+        leftClick = rightTriggerDown;
+        rightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
         leftX = filterAxis(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], deadzone);
         leftY = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
         rightX = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
         rightY = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
     }
+    else {
+        leftTriggerDown = false;
+        rightTriggerDown = false;
+    }
 #endif
 
     // Always merge keyboard input with the native gamepad. PortMaster's
     // gptokeyb can translate only some X55 buttons (notably Start) even while
-    // GLFW sees the same controller. OR-ing the states preserves that fallback
-    // without producing a second logical press.
+    // GLFW sees the same controller. The default gptk only maps buttons to
+    // keys with the same meaning, so OR-ing never produces a second action.
     values[(size_t)Action::Up] |= ImGui::IsKeyDown(ImGuiKey_UpArrow);
     values[(size_t)Action::Down] |= ImGui::IsKeyDown(ImGuiKey_DownArrow);
     values[(size_t)Action::Left] |= ImGui::IsKeyDown(ImGuiKey_LeftArrow);
     values[(size_t)Action::Right] |= ImGui::IsKeyDown(ImGuiKey_RightArrow);
-    rawConfirm |= ImGui::IsKeyDown(ImGuiKey_Enter);
+    values[(size_t)Action::Confirm] |= ImGui::IsKeyDown(ImGuiKey_Enter);
     values[(size_t)Action::Back] |= ImGui::IsKeyDown(ImGuiKey_Escape);
     values[(size_t)Action::Alt] |= ImGui::IsKeyDown(ImGuiKey_X);
     values[(size_t)Action::Favorite] |= ImGui::IsKeyDown(ImGuiKey_P);
     values[(size_t)Action::Menu] |= ImGui::IsKeyDown(ImGuiKey_M);
-    values[(size_t)Action::Mute] |= ImGui::IsKeyDown(ImGuiKey_End);
+    // F1 rather than End: End is Start/Stop in the desktop frontend.
+    values[(size_t)Action::Mute] |= ImGui::IsKeyDown(ImGuiKey_F1);
     values[(size_t)Action::StepDown] |= ImGui::IsKeyDown(ImGuiKey_PageDown);
     values[(size_t)Action::StepUp] |= ImGui::IsKeyDown(ImGuiKey_PageUp);
     values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
     values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
 
-    bool navigationActivity = values[(size_t)Action::Up] || values[(size_t)Action::Down] ||
+    // Volume and mute are not navigation: they must not hide the cursor.
+    bool navigationActivity = focusNavigation && (values[(size_t)Action::Up] || values[(size_t)Action::Down] ||
         values[(size_t)Action::Left] || values[(size_t)Action::Right] ||
-        values[(size_t)Action::Back] || values[(size_t)Action::Alt] ||
-        values[(size_t)Action::Favorite] || values[(size_t)Action::Menu] ||
-        values[(size_t)Action::StepDown] || values[(size_t)Action::StepUp];
-    bool wasVirtualMouseActive = virtualMouse.active();
-    virtualMouse.update(deltaTime, rightX, rightY, leftY, rawConfirm, rawRightClick,
+        values[(size_t)Action::Confirm] || values[(size_t)Action::Back] ||
+        values[(size_t)Action::Alt] || values[(size_t)Action::Favorite] ||
+        values[(size_t)Action::Menu] || values[(size_t)Action::StepDown] ||
+        values[(size_t)Action::StepUp]);
+    virtualMouse.update(deltaTime, rightX, rightY, leftY, leftClick, rightClick,
         navigationActivity, mouseConfig);
-    if (rawConfirm && (wasVirtualMouseActive || virtualMouse.active())) {
-        confirmSuppressedUntilRelease = true;
-    }
-    else if (!rawConfirm) {
-        confirmSuppressedUntilRelease = false;
-    }
-    values[(size_t)Action::Confirm] = rawConfirm && !virtualMouse.active() && !confirmSuppressedUntilRelease;
 
     for (size_t i = 0; i < values.size(); ++i) {
         set(static_cast<Action>(i), values[i], deltaTime);
@@ -132,6 +146,15 @@ bool ControllerInput::repeated(Action action) const {
 
 bool ControllerInput::down(Action action) const {
     return buttons[static_cast<size_t>(action)].down;
+}
+
+bool ControllerInput::tapped(Action action) const {
+    const ButtonState& state = buttons[static_cast<size_t>(action)];
+    return state.released && !state.longFired;
+}
+
+bool ControllerInput::longPressed(Action action) const {
+    return buttons[static_cast<size_t>(action)].longPressed;
 }
 
 }

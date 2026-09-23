@@ -45,6 +45,9 @@ private:
     bool cursorVisible = false;
     bool sentLeftButton = false;
     bool sentRightButton = false;
+    bool buttonsWereDown = false;
+    // Set when a press only revealed the cursor; cleared once all buttons are up.
+    bool revealHold = false;
 };
 
 }

@@ -9,7 +9,11 @@
 class HandheldUI {
 public:
     void init();
+    // Called every frame by both frontends, before drawing.
+    void processInput();
     void draw();
+    // Virtual cursor and toast for the desktop frontend.
+    void drawOverlay();
     bool isEnabled() const { return enabled; }
     void setEnabled(bool value, bool persist = true);
 
@@ -33,6 +37,7 @@ private:
     void saveSetting(const char* name, float value);
     void saveSetting(const char* name, double value);
     void saveSetting(const char* name, int value);
+    void handleAudioButtons();
     void updateReceiverState(float deltaTime);
     void tuneSteps(int count);
     void changeStep(int direction);
@@ -41,6 +46,10 @@ private:
     void adjustQuickValue(int direction);
     void changeProfile(int direction);
     void applyProfile();
+    void markCustomProfile();
+    void setTunerAgc(bool value);
+    void changeGain(int direction);
+    void scannerAdvance();
     void showToast(const std::string& message);
 
     void drawMain();
@@ -81,15 +90,20 @@ private:
     double tuningStep = 100000.0;
     int profileIndex = 0;
     double analogTuneAccumulator = 0.0;
+    int loggedGamepadState = -1;
+    bool gamepadHintShown = false;
 
     bool scannerRunning = false;
     bool scannerHolding = false;
+    // After a resume the scanner only holds again once the signal has dropped
+    // below the threshold, so it cannot stop twice on the same station.
+    bool scannerArmed = true;
     double scannerStart = 88000000.0;
     double scannerEnd = 108000000.0;
     double scannerStep = 100000.0;
     int scannerDwellMs = 180;
     float scannerThreshold = 12.0f;
-    int scannerMode = 2;
+    int scannerMode = 1;
     double scannerNextAt = 0.0;
 
     std::string toast;

@@ -115,14 +115,18 @@ private:
             auto* result = (std::vector<FrequencyManagerBookmark>*)out;
             result->clear();
             config.acquire();
+            // Tolerate hand-edited entries: a missing field must not throw
+            // while the config lock is held.
             for (auto [listName, list] : config.conf["lists"].items()) {
+                if (!list.contains("bookmarks") || !list["bookmarks"].is_object()) { continue; }
                 for (auto [bookmarkName, value] : list["bookmarks"].items()) {
+                    if (!value.is_object()) { continue; }
                     FrequencyManagerBookmark item;
                     item.listName = listName;
                     item.name = bookmarkName;
-                    item.frequency = value["frequency"];
-                    item.bandwidth = value["bandwidth"];
-                    item.mode = value["mode"];
+                    item.frequency = value.value("frequency", 0.0);
+                    item.bandwidth = value.value("bandwidth", 0.0);
+                    item.mode = value.value("mode", 0);
                     result->push_back(item);
                 }
             }
@@ -140,10 +144,12 @@ private:
         else if (code == FREQUENCY_MANAGER_IFACE_ADD_BOOKMARK && in) {
             auto* item = (FrequencyManagerBookmark*)in;
             std::string listName = item->listName.empty() ? "General" : item->listName;
+            bool listCreated = false;
             config.acquire();
             if (!config.conf["lists"].contains(listName)) {
                 config.conf["lists"][listName]["showOnWaterfall"] = true;
                 config.conf["lists"][listName]["bookmarks"] = json::object();
+                listCreated = true;
             }
             json& target = config.conf["lists"][listName]["bookmarks"][item->name];
             target["frequency"] = item->frequency;
@@ -151,7 +157,9 @@ private:
             target["mode"] = item->mode;
             self->refreshWaterfallBookmarks(false);
             config.release(true);
-            if (self->selectedListName == listName) { self->loadByName(listName); }
+            // A new list must appear in the desktop list selector right away.
+            if (listCreated) { self->refreshLists(); }
+            if (self->selectedListName.empty() || self->selectedListName == listName) { self->loadByName(listName); }
         }
         else if (code == FREQUENCY_MANAGER_IFACE_REMOVE_BOOKMARK && in) {
             auto* item = (FrequencyManagerBookmark*)in;

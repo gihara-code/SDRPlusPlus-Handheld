@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='sdrpp-launcher-') as temp:
     (root / 'noisybin').mkdir()
     for name in ('SDR++ X55.sh',):
         shutil.copy2(HERE / name, ports / name)
-    for name in ('run-app.sh', 'sdrpp.gptk'):
+    for name in ('run-app.sh', 'sdrpp.gptk', 'sdrpp-fallback.gptk'):
         shutil.copy2(HERE / name, port / name)
     shutil.copy2(HERE / 'config.json', port / 'config.default.json')
     (control / 'libs/weston_pkg_0.2.squashfs').touch()
@@ -39,7 +39,7 @@ get_controls() { :; }
 pm_platform_helper() { test -f "$1"; }
 pm_finish() { echo finished >> "$FIXTURE_ROOT/cleanup.txt"; }
 ''')
-    write(root / 'bin/gptokeyb', '#!/bin/sh\nexit 0\n')
+    write(root / 'bin/gptokeyb', '#!/bin/sh\nprintf "%s\\n" "$@" > "$FIXTURE_ROOT/gptokeyb.txt"\nexit 0\n')
     write(root / 'bin/mountpoint', '#!/bin/sh\nexit 1\n')
     write(root / 'bin/westonwrap', '''#!/bin/bash
 shift 4
@@ -68,12 +68,15 @@ Path(os.environ['FIXTURE_ROOT']+'/invocation.json').write_text(json.dumps({'cwd'
 sys.exit(7)
 ''')
     env = dict(os.environ, FIXTURE_ROOT=str(root), PATH=str(root / 'bin') + ':' + os.environ['PATH'])
-    def launch():
+    def launch(gptk='sdrpp.gptk'):
         result = subprocess.run(['bash', str(ports / 'SDR++ X55.sh')], cwd='/', env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
         assert result.returncode == 7, result.stdout
         invocation = json.loads((root / 'invocation.json').read_text())
-        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--handheld', '--autostart'], 'resolution': '1280x720', 'audio_buffer_ms': '50'}, invocation
+        # No --handheld: the frontend saved in config.json must win.
+        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart'], 'resolution': '1280x720', 'audio_buffer_ms': '50'}, invocation
+        gptokeyb_args = (root / 'gptokeyb.txt').read_text().splitlines()
+        assert gptokeyb_args == ['sdrpp.aarch64', '-c', str(port / gptk)], gptokeyb_args
     launch()
     config = port / 'conf/config.json'
     data = json.loads(config.read_text())
@@ -83,5 +86,23 @@ sys.exit(7)
     config.write_text(json.dumps(data))
     launch()
     assert json.loads(config.read_text())['frequency'] == 145500000
-    assert (root / 'cleanup.txt').read_text().splitlines() == ['finished', 'finished']
-print('PASS: first-run config, preserved settings, paths with spaces, working directory, exit status, cleanup')
+    # A desktop choice made in 0.6 survives restarts...
+    data = json.loads(config.read_text())
+    data['handheldUI'] = False
+    config.write_text(json.dumps(data))
+    launch()
+    assert json.loads(config.read_text())['handheldUI'] is False
+    # ...but a false value left by an older launcher is migrated once.
+    (port / 'conf/.frontend-0.6').unlink()
+    launch()
+    assert json.loads(config.read_text())['handheldUI'] is True
+    # Pretty-printed configs without the key (0.4) gain it on the first line.
+    del data['handheldUI']
+    config.write_text(json.dumps(data, indent=4))
+    (port / 'conf/.frontend-0.6').unlink()
+    launch()
+    assert json.loads(config.read_text())['handheldUI'] is True
+    (port / 'controls.cfg').write_text('GPTK_PROFILE=fallback\n')
+    launch('sdrpp-fallback.gptk')
+    assert (root / 'cleanup.txt').read_text().splitlines() == ['finished'] * 6
+print('PASS: first-run config, preserved settings, saved frontend, gptk profiles, paths with spaces, working directory, exit status, cleanup')
