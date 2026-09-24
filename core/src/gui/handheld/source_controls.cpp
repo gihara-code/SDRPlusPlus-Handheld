@@ -67,4 +67,14 @@ void SourceControls::changeSampleRate(int direction) const {
     core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_SAMPLE_RATE, &next, nullptr);
 }
 
+int SourceControls::directSampling() const {
+    int value = 0;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_DIRECT_SAMPLING, nullptr, &value); }
+    return value;
+}
+
+void SourceControls::setDirectSampling(int mode) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_DIRECT_SAMPLING, &mode, nullptr); }
+}
+
 }

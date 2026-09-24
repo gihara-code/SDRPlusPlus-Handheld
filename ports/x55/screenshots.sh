@@ -5,7 +5,7 @@
 set -euo pipefail
 PORT=/out/package/sdrpp-x55
 OUT=/out/screenshots
-SCREENS=(main quick menu radio presets scanner source audio display settings exit)
+SCREENS=(main quick menu bands radio memories scanner source audio display settings exit)
 SCALES=(1.0 1.5)
 PERCENT=(100 150)
 

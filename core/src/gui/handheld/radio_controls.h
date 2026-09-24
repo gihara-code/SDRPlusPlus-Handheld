@@ -26,6 +26,13 @@ public:
     float squelchLevel() const;
     void setSquelchLevel(float level) const;
 
+    // De-emphasis in microseconds: 0 (off), 22, 50 or 75.
+    int deemphasis() const;
+    void setDeemphasis(int micros) const;
+    // WFM only.
+    bool stereo() const;
+    void setStereo(bool enabled) const;
+
 private:
     std::string interfaceName;
 };

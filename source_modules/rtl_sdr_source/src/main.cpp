@@ -297,6 +297,13 @@ private:
             auto* rates = (std::vector<double>*)out;
             rates->assign(sampleRates, sampleRates + 11);
         }
+        else if (code == SOURCE_CONTROL_IFACE_GET_DIRECT_SAMPLING && out) {
+            *(int*)out = self->directSamplingMode;
+        }
+        else if (code == SOURCE_CONTROL_IFACE_SET_DIRECT_SAMPLING && in) {
+            self->directSamplingMode = std::clamp(*(int*)in, 0, 2);
+            self->applyDirectSampling();
+        }
         else if (code == SOURCE_CONTROL_IFACE_SET_SAMPLE_RATE && in && !self->running) {
             double requested = *(double*)in;
             int closest = 0;
@@ -311,6 +318,30 @@ private:
                 config.conf["devices"][self->selectedDevName]["sampleRate"] = self->sampleRate;
                 config.release(true);
             }
+        }
+    }
+
+    // Shared by the menu and the module interface.
+    void applyDirectSampling() {
+        if (running) {
+            rtlsdr_set_direct_sampling(openDev, directSamplingMode);
+
+            // Update gains (fix for librtlsdr bug)
+            if (directSamplingMode == false) {
+                rtlsdr_set_agc_mode(openDev, rtlAgc);
+                if (tunerAgc) {
+                    rtlsdr_set_tuner_gain_mode(openDev, 0);
+                }
+                else if (!gainList.empty()) {
+                    rtlsdr_set_tuner_gain_mode(openDev, 1);
+                    rtlsdr_set_tuner_gain(openDev, gainList[gainId]);
+                }
+            }
+        }
+        if (selectedDevName != "") {
+            config.acquire();
+            config.conf["devices"][selectedDevName]["directSampling"] = directSamplingMode;
+            config.release(true);
         }
     }
 
@@ -455,26 +486,7 @@ private:
         SmGui::LeftLabel("Direct Sampling");
         SmGui::FillWidth();
         if (SmGui::Combo(CONCAT("##_rtlsdr_ds_", _this->name), &_this->directSamplingMode, directSamplingModesTxt)) {
-            if (_this->running) {
-                rtlsdr_set_direct_sampling(_this->openDev, _this->directSamplingMode);
-
-                // Update gains (fix for librtlsdr bug)
-                if (_this->directSamplingMode == false) {
-                    rtlsdr_set_agc_mode(_this->openDev, _this->rtlAgc);
-                    if (_this->tunerAgc) {
-                        rtlsdr_set_tuner_gain_mode(_this->openDev, 0);
-                    }
-                    else {
-                        rtlsdr_set_tuner_gain_mode(_this->openDev, 1);
-                        rtlsdr_set_tuner_gain(_this->openDev, _this->gainList[_this->gainId]);
-                    }
-                }
-            }
-            if (_this->selectedDevName != "") {
-                config.acquire();
-                config.conf["devices"][_this->selectedDevName]["directSampling"] = _this->directSamplingMode;
-                config.release(true);
-            }
+            _this->applyDirectSampling();
         }
 
         SmGui::LeftLabel("PPM Correction");

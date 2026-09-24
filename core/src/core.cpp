@@ -150,7 +150,9 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldShowSMeter"] = true;
     defConfig["handheldShowHints"] = true;
     defConfig["handheldStep"] = 100000.0;
-    defConfig["handheldRadioProfile"] = 0;
+    defConfig["handheldBand"] = "FM";
+    defConfig["handheldBandFrequencies"] = json::object();
+    defConfig["handheldHfDirectSampling"] = false;
     defConfig["handheldScannerStart"] = 88000000.0;
     defConfig["handheldScannerEnd"] = 108000000.0;
     defConfig["handheldScannerStep"] = 100000.0;

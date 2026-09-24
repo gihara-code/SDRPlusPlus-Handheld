@@ -20,6 +20,11 @@ g++ -std=c++17 -O2 -pthread -I/src/core/src -I/src/core/src/imgui \
     -o /out/test-virtual-mouse
 /out/test-virtual-mouse
 
+g++ -std=c++17 -O2 -I/src/core/src \
+    /src/ports/x55/test_bands.cpp /src/core/src/gui/handheld/bands.cpp \
+    -o /out/test-bands
+/out/test-bands
+
 mapfile -t disabled_modules < <(
     sed -n 's/^option(\(OPT_BUILD_[A-Z0-9_]*\) .*/-D\1=OFF/p' /src/CMakeLists.txt
 )

@@ -1,5 +1,5 @@
 #include "handheld_ui.h"
-#include "radio_profiles.h"
+#include "bands.h"
 
 #include <backend.h>
 #include <core.h>
@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 
 using handheld::Action;
 namespace widgets = handheld::widgets;
@@ -79,6 +80,14 @@ std::string gainText(const handheld::SourceControls& source) {
     return formatText("%.1f dB", source.gainDb());
 }
 
+// The radio snaps waterfall clicks to this interval. On bands whose channels
+// sit off the step raster (FM 88.1, 88.3 MHz ...) it must divide the offset.
+int snapInterval(double step, int band) {
+    int snap = std::max(1, (int)step);
+    if (band >= 0 && handheld::bands()[band].gridOffsetHz) { snap = std::gcd(snap, handheld::bands()[band].gridOffsetHz); }
+    return snap;
+}
+
 std::vector<widgets::Hint> panelHints() {
     return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "R2", "CLICK" }, { "START", "CLOSE" } };
 }
@@ -97,15 +106,15 @@ void HandheldUI::init() {
     ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
     radio.setInterfaceName(gui::mainWindow.getSelectedVFO());
     sourceControls.refresh();
-    if (radio.available()) { radio.setTuningStep((int)tuningStep); }
+    if (radio.available()) { radio.setTuningStep(snapInterval(tuningStep, activeBand())); }
     // The radio and source modules restore their own saved state. Applying
-    // the profile here would discard manual gain and filter changes.
+    // the band here would discard manual gain and filter changes.
 
     // Development aid: open a screen directly, e.g. for layout screenshots.
     if (const char* start = std::getenv("SDRPP_HANDHELD_SCREEN")) {
         static const std::pair<const char*, Screen> names[] = {
-            { "quick", Screen::Quick }, { "menu", Screen::Menu }, { "radio", Screen::Radio },
-            { "presets", Screen::Presets }, { "scanner", Screen::Scanner }, { "source", Screen::Source },
+            { "quick", Screen::Quick }, { "menu", Screen::Menu }, { "bands", Screen::Bands },
+            { "radio", Screen::Radio }, { "memories", Screen::Memories }, { "presets", Screen::Memories }, { "scanner", Screen::Scanner }, { "source", Screen::Source },
             { "audio", Screen::Audio }, { "display", Screen::Display }, { "settings", Screen::Settings },
             { "exit", Screen::ExitConfirm }
         };
@@ -161,7 +170,8 @@ void HandheldUI::loadSettings() {
     showSMeter = core::configManager.conf["handheldShowSMeter"];
     showHints = core::configManager.conf["handheldShowHints"];
     tuningStep = core::configManager.conf["handheldStep"];
-    profileIndex = core::configManager.conf["handheldRadioProfile"];
+    std::string band = core::configManager.conf["handheldBand"];
+    hfDirectSampling = core::configManager.conf["handheldHfDirectSampling"];
     scannerStart = core::configManager.conf["handheldScannerStart"];
     scannerEnd = core::configManager.conf["handheldScannerEnd"];
     scannerStep = core::configManager.conf["handheldScannerStep"];
@@ -180,7 +190,7 @@ void HandheldUI::loadSettings() {
     virtualMouseConfig.acceleration = std::clamp(virtualMouseConfig.acceleration, 0.5f, 2.5f);
     virtualMouseConfig.cursorSize = std::clamp(virtualMouseConfig.cursorSize, 0.6f, 2.0f);
     tuningStep = std::max(1.0, tuningStep);
-    profileIndex = std::clamp(profileIndex, 0, (int)handheld::radioProfiles().size() - 1);
+    bandIndex = handheld::findBand(band);
     scannerMode = std::clamp(scannerMode, 0, RADIO_IFACE_MODE_COUNT - 1);
 }
 
@@ -205,6 +215,7 @@ void HandheldUI::setEnabled(bool value, bool persist) {
     }
     else {
         stopScanner();
+        rememberBandFrequency();
         gui::waterfall.setFFTHeight(desktopFFTHeight);
         if (desktopWaterfallVisible) { gui::waterfall.showWaterfall(); }
         else { gui::waterfall.hideWaterfall(); }
@@ -249,36 +260,28 @@ void HandheldUI::showToast(const std::string& message) {
 
 void HandheldUI::tuneSteps(int count) {
     if (!count) { return; }
-    double current = gui::mainWindow.getTunedFrequency();
-    double next = std::round(current / tuningStep) * tuningStep + (count * tuningStep);
-    gui::mainWindow.tuneTo(next);
-}
-
-void HandheldUI::markCustomProfile() {
-    int custom = (int)handheld::radioProfiles().size() - 1;
-    if (profileIndex == custom) { return; }
-    profileIndex = custom;
-    saveSetting("handheldRadioProfile", profileIndex);
+    // Stay on the band's channel grid, e.g. FM 88.1, 88.3 MHz on 200 kHz steps.
+    double offset = 0.0;
+    int band = activeBand();
+    if (band >= 0 && (int)tuningStep == handheld::bands()[band].stepHz) { offset = handheld::bands()[band].gridOffsetHz; }
+    gui::mainWindow.tuneTo(handheld::stepFrequency(gui::mainWindow.getTunedFrequency(), tuningStep, offset, count));
 }
 
 void HandheldUI::setTunerAgc(bool value) {
     sourceControls.setAgc(value);
-    markCustomProfile();
     showToast(sourceControls.agc() ? "GAIN AUTO" : "GAIN MANUAL");
 }
 
 void HandheldUI::changeGain(int direction) {
     if (!direction || sourceControls.agc()) { return; }
     sourceControls.changeGain(direction);
-    markCustomProfile();
     showToast(formatText("GAIN %.1f dB", sourceControls.gainDb()));
 }
 
 void HandheldUI::changeStep(int direction) {
     if (!direction) { return; }
     tuningStep = nextTuningStep(tuningStep, direction);
-    markCustomProfile();
-    radio.setTuningStep((int)tuningStep);
+    radio.setTuningStep(snapInterval(tuningStep, activeBand()));
     saveSetting("handheldStep", tuningStep);
     showToast("STEP " + widgets::formatBandwidth(tuningStep));
 }
@@ -287,13 +290,12 @@ void HandheldUI::changeMode(int direction) {
     if (!direction || !radio.available()) { return; }
     int value = (radio.mode() + direction + RADIO_IFACE_MODE_COUNT) % RADIO_IFACE_MODE_COUNT;
     radio.setMode(value);
-    markCustomProfile();
     tuningStep = std::max(1, radio.tuningStep());
     saveSetting("handheldStep", tuningStep);
     showToast("MODE " + radio.modeName());
 }
 
-void HandheldUI::changeBandwidth(int direction) {
+void HandheldUI::changeBandwidth(int direction, bool wrap) {
     if (!direction || !radio.available()) { return; }
     std::vector<float> presets = radio.bandwidthPresets();
     if (presets.empty()) { return; }
@@ -302,30 +304,67 @@ void HandheldUI::changeBandwidth(int direction) {
     for (int i = 1; i < (int)presets.size(); ++i) {
         if (std::abs(presets[i] - current) < std::abs(presets[nearest] - current)) { nearest = i; }
     }
-    nearest = std::clamp(nearest + direction, 0, (int)presets.size() - 1);
+    int count = (int)presets.size();
+    nearest = wrap ? (nearest + direction + count) % count : std::clamp(nearest + direction, 0, count - 1);
     radio.setBandwidth(presets[nearest]);
-    markCustomProfile();
     showToast("BW " + widgets::formatBandwidth(radio.bandwidth()));
 }
 
-void HandheldUI::changeProfile(int direction) {
-    if (!direction) { return; }
-    profileIndex = std::clamp(profileIndex + direction, 0, (int)handheld::radioProfiles().size() - 1);
-    saveSetting("handheldRadioProfile", profileIndex);
-    applyProfile();
+int HandheldUI::activeBand() const {
+    const auto& list = handheld::bands();
+    if (bandIndex < 0 || bandIndex >= (int)list.size()) { return -1; }
+    return list[bandIndex].contains(gui::mainWindow.getTunedFrequency()) ? bandIndex : -1;
 }
 
-void HandheldUI::applyProfile() {
-    const auto& profiles = handheld::radioProfiles();
-    if (!radio.available() || profileIndex < 0 || profileIndex >= (int)profiles.size() - 1) { return; }
-    const auto& profile = profiles[profileIndex];
-    radio.setMode(profile.mode);
-    tuningStep = profile.stepHz;
-    radio.setTuningStep(profile.stepHz);
-    radio.setBandwidth(profile.bandwidthHz);
-    sourceControls.setAgc(profile.tunerAgc);
+std::string HandheldUI::bandName() const {
+    int band = activeBand();
+    return band < 0 ? "NO BAND" : handheld::bands()[band].shortName;
+}
+
+void HandheldUI::rememberBandFrequency() {
+    int band = activeBand();
+    if (band < 0) { return; }
+    core::configManager.acquire();
+    core::configManager.conf["handheldBandFrequencies"][handheld::bands()[band].shortName] = gui::mainWindow.getTunedFrequency();
+    core::configManager.release(true);
+}
+
+void HandheldUI::applyBand(int index) {
+    const auto& list = handheld::bands();
+    if (index < 0 || index >= (int)list.size()) { return; }
+    rememberBandFrequency();
+    const handheld::Band& band = list[index];
+    bandIndex = index;
+    bandGroupChoice[band.group] = index;
+    saveSetting("handheldBand", band.shortName);
+
+    // Mode first: switching demodulator reloads its own saved settings.
+    if (radio.available()) {
+        radio.setMode(band.mode);
+        if (band.deemphasisUs >= 0) { radio.setDeemphasis(band.deemphasisUs); }
+        if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo); }
+        radio.setBandwidth(band.bandwidthHz);
+    }
+    tuningStep = band.stepHz;
     saveSetting("handheldStep", tuningStep);
-    showToast("PROFILE " + profile.name);
+    radio.setTuningStep(snapInterval(tuningStep, index));
+    if (sourceControls.available()) {
+        sourceControls.setAgc(band.tunerAgc);
+        int directSampling = (band.hf && hfDirectSampling) ? 2 : 0;
+        if (sourceControls.directSampling() != directSampling) { sourceControls.setDirectSampling(directSampling); }
+    }
+
+    // Return to where the band was last listened to.
+    double frequency = band.defaultHz;
+    core::configManager.acquire();
+    auto& saved = core::configManager.conf["handheldBandFrequencies"];
+    if (saved.is_object() && saved.contains(band.shortName) && saved[band.shortName].is_number()) {
+        double last = saved[band.shortName];
+        if (band.contains(last)) { frequency = last; }
+    }
+    core::configManager.release();
+    gui::mainWindow.tuneTo(frequency);
+    showToast("BAND " + band.shortName);
 }
 
 void HandheldUI::updateReceiverState(float deltaTime) {
@@ -335,8 +374,8 @@ void HandheldUI::updateReceiverState(float deltaTime) {
     if (input.repeated(Action::Down)) { changeStep(-1); }
     if (input.repeated(Action::StepDown)) { changeStep(-1); }
     if (input.repeated(Action::StepUp)) { changeStep(1); }
-    if (input.pressed(Action::Alt)) { changeBandwidth(1); }
-    if (input.pressed(Action::Favorite)) { openScreen(Screen::Presets); }
+    if (input.pressed(Action::Alt)) { changeBandwidth(1, true); }
+    if (input.pressed(Action::Favorite)) { openScreen(Screen::Memories); }
     if (input.pressed(Action::Confirm)) { openScreen(Screen::Quick); }
     if (input.tapped(Action::Menu)) { openScreen(Screen::Menu); }
 
@@ -418,14 +457,21 @@ void HandheldUI::saveCurrentAsBookmark(const char* prefix) {
     bookmark.frequency = gui::mainWindow.getTunedFrequency();
     bookmark.bandwidth = radio.bandwidth();
     bookmark.mode = radio.mode();
-    bookmark.name = formatText("%s %.6f MHz", prefix, bookmark.frequency / 1000000.0);
+    int band = activeBand();
+    std::string name = band >= 0 ? handheld::bands()[band].shortName : std::string(prefix);
+    // kHz below 30 MHz, as on shortwave receivers. Saving the same frequency
+    // again updates that memory instead of adding a duplicate.
+    long long hz = std::llround(bookmark.frequency);
+    bool whole = hz % 1000 == 0;
+    if (hz < 30000000) { bookmark.name = formatText(whole ? "%s %.0f kHz" : "%s %.3f kHz", name.c_str(), hz / 1000.0); }
+    else { bookmark.name = formatText(whole ? "%s %.3f MHz" : "%s %.6f MHz", name.c_str(), hz / 1000000.0); }
     core::modComManager.callInterface(FREQUENCY_MANAGER, FREQUENCY_MANAGER_IFACE_ADD_BOOKMARK, &bookmark, nullptr);
     refreshBookmarks();
     showToast("SAVED " + widgets::formatFrequency(bookmark.frequency));
 }
 
 // ---------------------------------------------------------------------------
-// Presets
+// Memories
 
 void HandheldUI::refreshBookmarks() {
     bookmarks.clear();
@@ -436,11 +482,11 @@ void HandheldUI::refreshBookmarks() {
     }
 }
 
-void HandheldUI::tunePreset(int index) {
+void HandheldUI::tuneMemory(int index) {
     if (!bookmarksAvailable || index < 0 || index >= (int)bookmarks.size()) { return; }
     core::modComManager.callInterface(FREQUENCY_MANAGER, FREQUENCY_MANAGER_IFACE_APPLY_BOOKMARK, &bookmarks[index], nullptr);
     gui::mainWindow.tuneTo(bookmarks[index].frequency);
-    showToast("PRESET " + bookmarks[index].name);
+    showToast("MEMORY " + bookmarks[index].name);
 }
 
 // ---------------------------------------------------------------------------
@@ -457,7 +503,10 @@ void HandheldUI::openScreen(Screen next, bool forward) {
         backTargets[(size_t)next] = screen;
         selections[(size_t)next] = 0;
     }
-    if (next == Screen::Presets) { refreshBookmarks(); }
+    if (next == Screen::Memories) {
+        refreshBookmarks();
+        pendingRemoveIndex = -1;
+    }
     screen = next;
     scrollToSelection = true;
 }
@@ -467,11 +516,20 @@ void HandheldUI::goBack() {
 }
 
 bool HandheldUI::handleScreenKeys() {
-    if (screen == Screen::Presets) {
-        if (input.pressed(Action::Favorite)) { saveCurrentAsBookmark("Handheld"); }
+    if (screen == Screen::Memories) {
+        if (input.pressed(Action::Favorite)) { saveCurrentAsBookmark("Memory"); }
         if (input.pressed(Action::Alt) && bookmarksAvailable && !bookmarks.empty()) {
             int& selected = selection();
             selected = std::clamp(selected, 0, (int)bookmarks.size() - 1);
+            // Deleting takes a second press on the same row within 2.5 s.
+            double now = ImGui::GetTime();
+            if (pendingRemoveIndex != selected || now > pendingRemoveUntil) {
+                pendingRemoveIndex = selected;
+                pendingRemoveUntil = now + 2.5;
+                showToast("PRESS X AGAIN TO DELETE " + bookmarks[selected].name);
+                return false;
+            }
+            pendingRemoveIndex = -1;
             FrequencyManagerBookmark removed = bookmarks[selected];
             core::modComManager.callInterface(FREQUENCY_MANAGER, FREQUENCY_MANAGER_IFACE_REMOVE_BOOKMARK, &removed, nullptr);
             refreshBookmarks();
@@ -513,8 +571,9 @@ HandheldUI::Panel HandheldUI::buildPanel() {
     switch (screen) {
         case Screen::Quick: return radioPanel("QUICK RADIO");
         case Screen::Menu: return menuPanel();
+        case Screen::Bands: return bandsPanel();
         case Screen::Radio: return radioPanel("RADIO");
-        case Screen::Presets: return presetsPanel();
+        case Screen::Memories: return memoriesPanel();
         case Screen::Scanner: return scannerPanel();
         case Screen::Source: return sourcePanel();
         case Screen::Audio: return audioPanel();
@@ -531,8 +590,9 @@ HandheldUI::Panel HandheldUI::menuPanel() {
     Panel panel;
     panel.title = "SDR++ HANDHELD";
     panel.items = {
+        { "Bands", bandName(), {}, open(Screen::Bands), true },
         { "Radio", radio.available() ? radio.modeName() : "", {}, open(Screen::Radio), true },
-        { "Presets", "", {}, open(Screen::Presets), true },
+        { "Memories", "", {}, open(Screen::Memories), true },
         { "Scanner", scannerRunning ? "ON" : "", {}, open(Screen::Scanner), true },
         { "Source", sigpath::sourceManager.getSelectedSourceName(), {}, open(Screen::Source), true },
         { "Audio", "", {}, open(Screen::Audio), true },
@@ -555,14 +615,29 @@ HandheldUI::Panel HandheldUI::menuPanel() {
 HandheldUI::Panel HandheldUI::radioPanel(const char* title) {
     Panel panel;
     panel.title = title;
-    panel.items.push_back({ "Profile", handheld::radioProfiles()[profileIndex].name,
-        [this](int direction) { changeProfile(direction); }, {} });
+    // Applying a band retunes and may toggle direct sampling, so it is only
+    // done by an explicit choice in the Bands menu, never while scrolling.
+    panel.items.push_back({ "Band", bandName(), {}, [this]() { openScreen(Screen::Bands); }, true });
     panel.items.push_back({ "Demodulation", radio.available() ? radio.modeName() : "N/A",
         [this](int direction) { changeMode(direction); }, {} });
     panel.items.push_back({ "Tuning step", widgets::formatBandwidth(tuningStep),
         [this](int direction) { changeStep(direction); }, {} });
     panel.items.push_back({ "Filter bandwidth", widgets::formatBandwidth(radio.bandwidth()),
         [this](int direction) { changeBandwidth(direction); }, {} });
+    if (radio.available() && radio.mode() == RADIO_IFACE_MODE_WFM) {
+        panel.items.push_back({ "Stereo", onOff(radio.stereo()),
+            [this](int direction) { radio.setStereo(direction > 0); },
+            [this]() { radio.setStereo(!radio.stereo()); } });
+        int deemphasis = radio.deemphasis();
+        panel.items.push_back({ "De-emphasis", deemphasis ? formatText("%d us", deemphasis) : "OFF",
+            [this](int direction) {
+                // Brazil and the Americas use 75 us, Europe 50 us.
+                static const int values[] = { 0, 50, 75 };
+                int current = 0;
+                for (int i = 0; i < 3; ++i) { if (values[i] == radio.deemphasis()) { current = i; } }
+                radio.setDeemphasis(values[std::clamp(current + direction, 0, 2)]);
+            }, {} });
+    }
     if (!basicMode) {
         panel.items.push_back({ "Squelch", onOff(radio.squelchEnabled()),
             [this](int direction) { radio.setSquelchEnabled(direction > 0); },
@@ -581,16 +656,56 @@ HandheldUI::Panel HandheldUI::radioPanel(const char* title) {
     return panel;
 }
 
-HandheldUI::Panel HandheldUI::presetsPanel() {
+HandheldUI::Panel HandheldUI::bandsPanel() {
+    const auto& list = handheld::bands();
     Panel panel;
-    panel.title = "PRESETS";
-    if (!bookmarksAvailable) { panel.emptyText = "Frequency Manager is not available."; }
-    else if (bookmarks.empty()) { panel.emptyText = "No presets yet. Press Y to save the current station."; }
-    for (int i = 0; i < (int)bookmarks.size(); ++i) {
-        panel.items.push_back({ bookmarks[i].listName + " / " + bookmarks[i].name,
-            widgets::formatFrequency(bookmarks[i].frequency), {}, [this, i]() { tunePreset(i); } });
+    panel.title = "BANDS";
+    std::vector<std::string> groups;
+    for (const handheld::Band& band : list) {
+        if (std::find(groups.begin(), groups.end(), band.group) == groups.end()) { groups.push_back(band.group); }
     }
-    panel.hints = { { "A", "TUNE" }, { "Y", "SAVE" }, { "X", "REMOVE" }, { "B", "BACK" }, { "START", "CLOSE" } };
+    for (const std::string& group : groups) {
+        std::vector<int> members;
+        for (int i = 0; i < (int)list.size(); ++i) {
+            if (list[i].group == group) { members.push_back(i); }
+        }
+        // Groups with several bands (shortwave, amateur) choose one with left/right.
+        int& choice = bandGroupChoice[group];
+        if (std::find(members.begin(), members.end(), choice) == members.end()) {
+            bool current = std::find(members.begin(), members.end(), bandIndex) != members.end();
+            choice = current ? bandIndex : members.front();
+        }
+        int listening = activeBand();
+        bool active = std::find(members.begin(), members.end(), listening) != members.end();
+        std::function<void(int)> adjust;
+        if (members.size() > 1) {
+            adjust = [this, group, members](int direction) {
+                int& selected = bandGroupChoice[group];
+                int position = (int)(std::find(members.begin(), members.end(), selected) - members.begin());
+                position = (position + direction + (int)members.size()) % (int)members.size();
+                selected = members[position];
+            };
+        }
+        panel.items.push_back({ (active ? "\xC2\xBB " : "") + group, list[choice].label, adjust, [this, group]() {
+            applyBand(bandGroupChoice[group]);
+            openScreen(Screen::Main, false);
+        } });
+    }
+    panel.hints = { { "A", "LISTEN" }, { "DPAD", "CHOOSE" }, { "B", "BACK" }, { "START", "CLOSE" } };
+    return panel;
+}
+
+HandheldUI::Panel HandheldUI::memoriesPanel() {
+    Panel panel;
+    panel.title = "MEMORIES";
+    if (!bookmarksAvailable) { panel.emptyText = "Frequency Manager is not available."; }
+    else if (bookmarks.empty()) { panel.emptyText = "No memories yet. Press Y to save the current station."; }
+    bool deleting = pendingRemoveIndex >= 0 && ImGui::GetTime() <= pendingRemoveUntil;
+    for (int i = 0; i < (int)bookmarks.size(); ++i) {
+        std::string value = (deleting && i == pendingRemoveIndex) ? "X TO DELETE" : widgets::formatFrequency(bookmarks[i].frequency);
+        panel.items.push_back({ bookmarks[i].name, value, {}, [this, i]() { tuneMemory(i); } });
+    }
+    panel.hints = { { "A", "TUNE" }, { "Y", "SAVE" }, { "X X", "DELETE" }, { "B", "BACK" }, { "START", "CLOSE" } };
     return panel;
 }
 
@@ -654,6 +769,18 @@ HandheldUI::Panel HandheldUI::sourcePanel() {
         } });
     }
     if (panel.items.empty()) { panel.emptyText = "No source module is available."; }
+    if (sourceControls.available()) {
+        // Generic dongles reach HF only through direct sampling; the V4 does not need it.
+        auto setHfInput = [this](bool direct) {
+            hfDirectSampling = direct;
+            saveSetting("handheldHfDirectSampling", hfDirectSampling);
+            int band = activeBand();
+            if (band >= 0 && handheld::bands()[band].hf) { sourceControls.setDirectSampling(direct ? 2 : 0); }
+        };
+        panel.items.push_back({ "HF input", hfDirectSampling ? "DIRECT Q" : "NATIVE (V4)",
+            [setHfInput](int direction) { setHfInput(direction > 0); },
+            [this, setHfInput]() { setHfInput(!hfDirectSampling); } });
+    }
     if (!basicMode && sourceControls.available()) {
         double rate = sourceControls.sampleRate();
         std::string rateText = rate >= 1000000.0 ? formatText("%.3f MS/s", rate / 1000000.0) : formatText("%.0f kS/s", rate / 1000.0);
@@ -747,7 +874,8 @@ HandheldUI::Panel HandheldUI::exitPanel() {
     panel.title = "EXIT SDR++?";
     panel.items = {
         { "Keep listening", "CANCEL", {}, [this]() { goBack(); } },
-        { "Close application", "EXIT", {}, []() {
+        { "Close application", "EXIT", {}, [this]() {
+            rememberBandFrequency();
             gui::mainWindow.setPlayState(false);
             backend::requestExit();
         } },
@@ -757,7 +885,7 @@ HandheldUI::Panel HandheldUI::exitPanel() {
 }
 
 std::vector<widgets::Hint> HandheldUI::mainHints() const {
-    return { { "A", "QUICK" }, { "X", "FILTER" }, { "Y", "PRESETS" }, { "L1 L2", "VOLUME" },
+    return { { "A", "QUICK" }, { "X", "FILTER" }, { "Y", "MEMORIES" }, { "L1 L2", "VOLUME" },
         { "START", "MENU" }, { "HOLD START", "DESKTOP" } };
 }
 
@@ -901,8 +1029,9 @@ void HandheldUI::drawInfoRow(const widgets::Layout& layout, ImVec2 min, ImVec2 m
     std::vector<std::string> chips = {
         "BW " + widgets::formatBandwidth(radio.bandwidth()),
         "STEP " + widgets::formatBandwidth(tuningStep),
-        handheld::radioProfiles()[profileIndex].name,
+        bandName(),
     };
+    if (radio.available() && radio.mode() == RADIO_IFACE_MODE_WFM) { chips.push_back(radio.stereo() ? "STEREO" : "MONO"); }
     if (!basicMode) {
         if (sourceControls.available()) {
             chips.push_back(sourceControls.agc() ? "AGC AUTO" : "GAIN " + gainText(sourceControls));

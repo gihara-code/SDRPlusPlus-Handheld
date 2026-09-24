@@ -79,4 +79,24 @@ void RadioControls::setSquelchLevel(float value) const {
     if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_SQUELCH_LEVEL, &value, nullptr); }
 }
 
+int RadioControls::deemphasis() const {
+    int value = 0;
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_GET_DEEMPHASIS, nullptr, &value); }
+    return value;
+}
+
+void RadioControls::setDeemphasis(int value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_DEEMPHASIS, &value, nullptr); }
+}
+
+bool RadioControls::stereo() const {
+    bool value = false;
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_GET_STEREO, nullptr, &value); }
+    return value;
+}
+
+void RadioControls::setStereo(bool value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_STEREO, &value, nullptr); }
+}
+
 }

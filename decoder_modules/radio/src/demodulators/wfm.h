@@ -134,6 +134,8 @@ namespace demod {
 
         // ============= DEDICATED FUNCTIONS =============
 
+        bool getStereo() { return _stereo; }
+
         void setStereo(bool stereo) {
             _stereo = stereo;
             demod.setStereo(_stereo);

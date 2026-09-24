@@ -9,6 +9,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -28,8 +29,9 @@ private:
         Main,
         Quick,
         Menu,
+        Bands,
         Radio,
-        Presets,
+        Memories,
         Scanner,
         Source,
         Audio,
@@ -65,10 +67,12 @@ private:
     void tuneSteps(int count);
     void changeStep(int direction);
     void changeMode(int direction);
-    void changeBandwidth(int direction);
-    void changeProfile(int direction);
-    void applyProfile();
-    void markCustomProfile();
+    // wrap: X on the main screen cycles; the panel arrows stop at the ends.
+    void changeBandwidth(int direction, bool wrap = false);
+    void applyBand(int index);
+    void rememberBandFrequency();
+    int activeBand() const;
+    std::string bandName() const;
     void setTunerAgc(bool value);
     void changeGain(int direction);
     void changeVolume(int direction);
@@ -83,9 +87,9 @@ private:
     void updateScanner();
     void saveCurrentAsBookmark(const char* prefix);
 
-    // Presets (Frequency Manager bookmarks), cached between changes.
+    // Memories (Frequency Manager bookmarks), cached between changes.
     void refreshBookmarks();
-    void tunePreset(int index);
+    void tuneMemory(int index);
 
     // Navigation between screens.
     void openScreen(Screen next, bool forward = true);
@@ -97,8 +101,9 @@ private:
     // Panel models.
     Panel buildPanel();
     Panel menuPanel();
+    Panel bandsPanel();
     Panel radioPanel(const char* title);
-    Panel presetsPanel();
+    Panel memoriesPanel();
     Panel scannerPanel();
     Panel sourcePanel();
     Panel audioPanel();
@@ -140,13 +145,22 @@ private:
     float tuneSensitivity = 1.0f;
     handheld::VirtualMouseConfig virtualMouseConfig;
     double tuningStep = 100000.0;
-    int profileIndex = 0;
+    // Index into handheld::bands(), -1 for none. Settings come from the band
+    // once; later manual changes keep the band as the frequency range.
+    int bandIndex = -1;
+    // Generic RTL-SDR dongles need direct sampling (Q) for HF bands.
+    bool hfDirectSampling = false;
+    // Choice shown for each group row of the Bands menu.
+    std::map<std::string, int> bandGroupChoice;
     double analogTuneAccumulator = 0.0;
     int loggedGamepadState = -1;
     bool gamepadHintShown = false;
 
     std::vector<FrequencyManagerBookmark> bookmarks;
     bool bookmarksAvailable = false;
+    // X must be pressed twice to delete a memory.
+    int pendingRemoveIndex = -1;
+    double pendingRemoveUntil = 0.0;
 
     bool scannerRunning = false;
     bool scannerHolding = false;

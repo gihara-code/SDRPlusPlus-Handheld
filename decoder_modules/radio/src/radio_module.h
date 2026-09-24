@@ -645,6 +645,31 @@ private:
             config.conf[_this->name][_this->selectedDemod->getName()]["snapInterval"] = _this->snapInterval;
             config.release(true);
         }
+        else if (code == RADIO_IFACE_CMD_GET_DEEMPHASIS && out) {
+            static const int micros[] = { 22, 50, 75, 0 };
+            int mode = _this->deempModes.value(_this->deempId);
+            *(int*)out = (mode >= 0 && mode < _DEEMP_MODE_COUNT) ? micros[mode] : 0;
+        }
+        else if (code == RADIO_IFACE_CMD_SET_DEEMPHASIS && in) {
+            int micros = *(int*)in;
+            DeemphasisMode mode = DEEMP_MODE_NONE;
+            if (micros == 22) { mode = DEEMP_MODE_22US; }
+            else if (micros == 50) { mode = DEEMP_MODE_50US; }
+            else if (micros == 75) { mode = DEEMP_MODE_75US; }
+            _this->setDeemphasisMode(mode);
+        }
+        else if (code == RADIO_IFACE_CMD_GET_STEREO && out) {
+            bool* _out = (bool*)out;
+            *_out = false;
+            if (_this->selectedDemodID == RADIO_DEMOD_WFM) { *_out = ((demod::WFM*)_this->selectedDemod)->getStereo(); }
+        }
+        else if (code == RADIO_IFACE_CMD_SET_STEREO && in && _this->selectedDemodID == RADIO_DEMOD_WFM) {
+            bool stereo = *(bool*)in;
+            ((demod::WFM*)_this->selectedDemod)->setStereo(stereo);
+            config.acquire();
+            config.conf[_this->name][_this->selectedDemod->getName()]["stereo"] = stereo;
+            config.release(true);
+        }
         else {
             return;
         }

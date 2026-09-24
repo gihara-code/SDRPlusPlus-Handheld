@@ -13,6 +13,12 @@ enum {
     RADIO_IFACE_CMD_SET_SQUELCH_LEVEL,
     RADIO_IFACE_CMD_GET_TUNING_STEP,
     RADIO_IFACE_CMD_SET_TUNING_STEP,
+    // De-emphasis time constant in microseconds: 0 (off), 22, 50 or 75.
+    RADIO_IFACE_CMD_GET_DEEMPHASIS,
+    RADIO_IFACE_CMD_SET_DEEMPHASIS,
+    // WFM stereo decoding (bool). Ignored by the other demodulators.
+    RADIO_IFACE_CMD_GET_STEREO,
+    RADIO_IFACE_CMD_SET_STEREO,
 };
 
 enum {

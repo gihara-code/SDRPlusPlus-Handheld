@@ -4,7 +4,7 @@ Porte inicial do SDR++ 1.1.0 para Powkiddy X55 (ARM64, 1280×720), ROCKNIX
 e PortMaster. Base: commit `052167962dbf9adc2a02825f2f428e7613255d50`.
 
 Inclui RTL-SDR USB, Radio (AM/FM/SSB etc.), saída de áudio RtAudio/ALSA,
-presets, scanner e uma interface ImGui própria para uso por gamepad. A UI
+bandas, memórias, scanner e uma interface ImGui própria para uso por gamepad. A UI
 desktop original continua disponível com `--desktop`.
 O launcher usa o runtime Westonpack do PortMaster.
 
@@ -16,7 +16,7 @@ O launcher usa o runtime Westonpack do PortMaster.
    pode ser necessária para baixar `weston_pkg_0.2.squashfs`.
 3. Conecte o RTL-SDR na porta USB host/OTG e abra **SDR++ X55** no menu Ports.
 4. O receptor inicia automaticamente. Abra **Source** no menu caso queira trocar
-   o dispositivo; para FM comercial, selecione WFM no menu rápido.
+   o dispositivo; para FM comercial, use Menu → Bands → FM Broadcast.
 
 O pacote usa a pasta `sdrpp-x55`, separada de instalações chamadas `sdrpp`.
 As configurações são salvas em `sdrpp-x55/conf/`. Atualizações devem preservar
@@ -49,7 +49,7 @@ o launcher forçava essa interface). Em uma instalação comum,
 | A | Abrir/confirmar pelo foco; volta ao modo foco se o cursor estiver ativo |
 | B | Voltar |
 | X | Próxima largura de filtro; durante scanner: salvar frequência |
-| Y | Abrir presets; em Presets, salvar estação atual |
+| Y | Abrir Memories; em Memories, salvar a estação atual |
 | L1 / L2 | Aumentar/diminuir volume |
 | Select | Mute |
 | Start | Menu principal; segurar 1 s alterna Handheld/desktop |
@@ -60,13 +60,38 @@ oculto, o primeiro toque apenas o mostra, e o clique vem no toque seguinte.
 Mouse virtual, volume, mute e o atalho de Start também funcionam na
 interface desktop; lá o direcional não oculta o cursor.
 
+### Bandas
+
+**Menu → Bands** aplica de uma vez modo, filtro, passo, grade de canais,
+de-ênfase, estéreo e AGC otimizados para a faixa, e volta à última frequência
+ouvida nela. Grupos com várias faixas escolhem com ◀ ▶ e aplicam com A.
+Frequências conforme o Brasil (UIT Região 2):
+
+| Banda | Faixa | Modo | Filtro | Passo |
+|---|---|---|---|---|
+| FM Broadcast (inclui FM estendido) | 76–108 MHz | WFM estéreo, 75 µs | 200 kHz | 200 kHz em décimos ímpares (88,1…) |
+| AM (MW) | 530–1700 kHz | AM | 10 kHz | 10 kHz |
+| Shortwave 120 m … 11 m | faixas de radiodifusão | AM | 7 kHz | 5 kHz |
+| Ham SSB 160 m … 10 m | faixas de radioamador | LSB abaixo de 10 MHz, USB acima | 2,8 kHz | 100 Hz |
+| Ham CW 40 m / 20 m | segmentos de CW | CW | 500 Hz | 50 Hz |
+| Airband | 118–137 MHz | AM | 8 kHz | 25 kHz (8,33 kHz no passo) |
+| Marine VHF | 156–162 MHz | NFM | 12,5 kHz | 25 kHz (canal 16) |
+| Ham 2 m / 70 cm | 144–148 / 430–440 MHz | NFM | 12,5 kHz | 5 / 12,5 kHz |
+| PX (CB) | 26,965–27,405 MHz | AM | 8 kHz | 10 kHz (26,965, 26,975…) |
+
+Faixas abaixo de 30 MHz (AM, ondas curtas, SSB, CW, PX) funcionam direto no
+RTL-SDR Blog V4. Dongles genéricos precisam de *direct sampling*: em
+**Source → HF input**, escolha `DIRECT Q`; ele é ligado só nas bandas de HF e
+desligado nas demais. Mudanças manuais depois de escolher a banda são
+mantidas; a banda continua valendo como faixa de frequências.
+
 ### Tela
 
 A tela principal, pensada para 1280×720, tem de cima para baixo:
 
 - barra superior com modo, estado (RX/STOPPED), scanner, fonte, SNR e volume;
 - frequência grande (MHz.kHz em destaque, Hz menores);
-- linha de informações com filtro, passo, perfil e, no modo Advanced, AGC/ganho
+- linha de informações com filtro, passo, banda, estéreo e, no Advanced, AGC/ganho
   e squelch;
 - espectro e waterfall ocupando o restante (cerca de 60% da altura);
 - barra de dicas com os botões da tela atual.
@@ -77,12 +102,14 @@ direcional; com o mouse, clicar nas setas diminui/aumenta. Listas longas
 rolam acompanhando o foco. **Settings → UI scale** (75–150%) escala todos os
 textos e medidas juntos; o texto mínimo é de 24 px a 100%.
 
-O menu principal oferece Radio, Presets, Scanner, Source, Audio, Display,
-Settings, Receiver (start/stop), Desktop UI e Exit. Presets usam o Frequency
-Manager real. O scanner varre enquanto o painel Scanner está aberto, sem
+O menu principal oferece Bands, Radio, Memories, Scanner, Source, Audio,
+Display, Settings, Receiver (start/stop), Desktop UI e Exit. Memories são as
+estações salvas no Frequency Manager real (Y salva; X duas vezes apaga). O scanner varre enquanto o painel Scanner está aberto, sem
 bloquear áudio ou renderização, e segura quando o SNR ultrapassa o limite
 configurado. As preferências são persistidas em `conf/config.json`.
-O menu Radio inclui perfis FM Broadcast, AM Broadcast, Airband, NFM, SSB e CW.
+O menu Radio traz banda (abre o menu Bands), demodulação, passo, filtro e,
+em WFM, estéreo e de-ênfase. Na tela principal, X percorre os filtros do modo
+em ciclo.
 Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
 Advanced libera squelch, AGC, ganho RF e sample rate do RTL-SDR.
 
@@ -177,7 +204,7 @@ Saídas em `build-x55/`: `cmake/`, `package/`, logs, `dependencies.txt`,
 Depois de empacotar, `bash ports/x55/build.sh screenshots` abre o binário
 ARM64 no Xvfb uma vez por tela da Handheld UI, a 100% e 150%, e grava
 `build-x55/screenshots/<tela>-<escala>.png`. A variável
-`SDRPP_HANDHELD_SCREEN` (`menu`, `radio`, `presets`, `scanner`, `source`,
+`SDRPP_HANDHELD_SCREEN` (`menu`, `bands`, `radio`, `memories`, `scanner`, `source`,
 `audio`, `display`, `settings`, `exit`, `quick`) abre uma tela direto na
 inicialização e serve também para depuração.
 
@@ -223,6 +250,9 @@ da imagem local original. O build registra o ID efetivamente usado.
   painel lateral com rolagem pelo foco; uma única escala para textos e
   medidas; fontes em dois tamanhos para a escala de 150%.
 - Presets lidos do Frequency Manager só ao abrir a lista e após mudanças.
+- Bands: 30 faixas para o Brasil com ajustes otimizados; Presets passam a
+  se chamar Memories, com confirmação para apagar; de-ênfase, estéreo e
+  direct sampling expostos pelas interfaces dos módulos.
 
 SDR++ é GPL-3.0; veja `licenses/` no pacote e `license` no código-fonte.
 
