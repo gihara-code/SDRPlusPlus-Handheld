@@ -25,6 +25,13 @@ g++ -std=c++17 -O2 -I/src/core/src \
     -o /out/test-bands
 /out/test-bands
 
+g++ -std=c++17 -O2 -I/src/core/src \
+    /src/ports/x55/test_scanner.cpp \
+    /src/core/src/gui/handheld/scanner_engine.cpp \
+    /src/core/src/gui/handheld/bands.cpp \
+    -o /out/test-scanner
+/out/test-scanner
+
 mapfile -t disabled_modules < <(
     sed -n 's/^option(\(OPT_BUILD_[A-Z0-9_]*\) .*/-D\1=OFF/p' /src/CMakeLists.txt
 )

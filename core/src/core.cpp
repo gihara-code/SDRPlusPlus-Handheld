@@ -153,11 +153,14 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldBand"] = "FM";
     defConfig["handheldBandFrequencies"] = json::object();
     defConfig["handheldHfDirectSampling"] = false;
+    defConfig["handheldBandInitialized"] = false;
+    defConfig["handheldScanMuted"] = false;
     defConfig["handheldScannerStart"] = 88000000.0;
     defConfig["handheldScannerEnd"] = 108000000.0;
     defConfig["handheldScannerStep"] = 100000.0;
-    defConfig["handheldScannerDwellMs"] = 180;
-    defConfig["handheldScannerThreshold"] = 12.0f;
+    defConfig["handheldScannerDwellMs"] = 250; // settle time after a retune
+    defConfig["handheldScannerLingerMs"] = 2000;
+    defConfig["handheldScannerThreshold"] = 10.0f; // dB above the noise floor
     defConfig["handheldScannerMode"] = 1; // WFM, matching the 88-108 MHz default range
 
     // Menu

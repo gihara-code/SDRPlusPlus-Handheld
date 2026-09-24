@@ -3,6 +3,7 @@
 #include "controller_input.h"
 #include "handheld_widgets.h"
 #include "radio_controls.h"
+#include "scanner_engine.h"
 #include "source_controls.h"
 
 #include <interfaces/frequency_manager.h>
@@ -69,7 +70,9 @@ private:
     void changeMode(int direction);
     // wrap: X on the main screen cycles; the panel arrows stop at the ends.
     void changeBandwidth(int direction, bool wrap = false);
-    void applyBand(int index);
+    // restoreLast: return to where the band was last listened to; otherwise
+    // its default frequency (first start).
+    void applyBand(int index, bool restoreLast = true);
     void rememberBandFrequency();
     int activeBand() const;
     std::string bandName() const;
@@ -79,17 +82,26 @@ private:
     void toggleMute();
     void showToast(const std::string& message);
 
-    // Scanner.
-    void startScanner();
-    void stopScanner();
-    void toggleScannerHold();
-    void scannerAdvance();
+    // Scanner: seek, scan and band sweep run in the background, whatever
+    // screen is open, and show their state in the top bar.
+    handheld::ScanSettings scanSettings() const;
+    std::string scanRangeName() const;
+    void startScan(handheld::ScanEngine::Task task, int direction = 1);
+    void stopScanner(bool announce = true);
     void updateScanner();
+    void executeScanStep(const handheld::ScanEngine::Step& step);
+    void saveSweepResults();
+    // Silence the noise between stations while the scanner moves.
+    void setScanMute(bool mute);
+    std::string scanStatus() const;
     void saveCurrentAsBookmark(const char* prefix);
+    std::string memoryName(const std::string& prefix, double frequency) const;
 
     // Memories (Frequency Manager bookmarks), cached between changes.
     void refreshBookmarks();
     void tuneMemory(int index);
+    // Bookmark index shown on a Memories panel row, -1 for the list row.
+    int memoryAtRow(int row) const;
 
     // Navigation between screens.
     void openScreen(Screen next, bool forward = true);
@@ -162,18 +174,28 @@ private:
     int pendingRemoveIndex = -1;
     double pendingRemoveUntil = 0.0;
 
-    bool scannerRunning = false;
-    bool scannerHolding = false;
-    // After a resume the scanner only holds again once the signal has dropped
-    // below the threshold, so it cannot stop twice on the same station.
-    bool scannerArmed = true;
+    // Memories panel: list shown ("" for all) and the bookmarks on its rows.
+    std::string memoriesList;
+    std::vector<std::string> memoryLists;
+    std::vector<int> memoryRows;
+
+    handheld::ScanEngine scanner;
+    // Range used when the tuned frequency is outside every band.
     double scannerStart = 88000000.0;
     double scannerEnd = 108000000.0;
     double scannerStep = 100000.0;
-    int scannerDwellMs = 180;
-    float scannerThreshold = 12.0f;
     int scannerMode = 1;
-    double scannerNextAt = 0.0;
+    int scannerSettleMs = 250;
+    int scannerLingerMs = 2000;
+    float scannerThreshold = 10.0f;
+    // Band the running task covers, for naming swept memories.
+    int scanBand = -1;
+    // The scanner muted the audio; saved, so a kill does not leave it muted.
+    bool scanMuted = false;
+    // Muting was toggled by hand during the current task.
+    bool scanMuteDeclined = false;
+    // The saved band is applied once, on the first start of a new install.
+    bool bandInitialized = true;
 
     std::string toast;
     double toastUntil = 0.0;

@@ -1,0 +1,287 @@
+#include <gui/handheld/bands.h>
+#include <gui/handheld/scanner_engine.h>
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+using handheld::ChannelGrid;
+using handheld::Detection;
+using handheld::ScanEngine;
+using handheld::ScanSettings;
+using handheld::Spectrum;
+
+namespace {
+
+struct Station {
+    double frequency;
+    float level;     // dB at the carrier
+    double halfWidth; // occupied bandwidth / 2
+    bool on = true;
+};
+
+// A receiver with an RTL-SDR-like FFT: noise with ripple, a DC spike at the
+// tuner frequency, and stations with a rounded top. Commands from the engine
+// retune it the way the waterfall and tuner do.
+struct Receiver {
+    std::vector<Station> stations;
+    double center = 100e6;
+    double vfo = 100e6;
+    double span = 2.4e6;
+    int bins = 1024;
+    bool dcSpike = true;
+    std::vector<float> levels;
+    double now = 0.0;
+    int retunes = 0;
+
+    float world(double frequency) const {
+        // Deterministic +-1.5 dB ripple.
+        unsigned hash = (unsigned)(long long)std::llround(frequency / 97.0) * 2654435761u;
+        float level = -100.0f + ((hash >> 16) % 300) / 100.0f - 1.5f;
+        for (const Station& station : stations) {
+            double distance = std::abs(frequency - station.frequency) / station.halfWidth;
+            if (station.on && distance < 1.0) { level = std::max(level, station.level - 6.0f * (float)(distance * distance)); }
+        }
+        return level;
+    }
+
+    Spectrum spectrum() {
+        levels.resize(bins);
+        double start = center - span / 2.0;
+        double bin = span / bins;
+        for (int i = 0; i < bins; ++i) { levels[i] = world(start + (i + 0.5) * bin); }
+        if (dcSpike) { levels[(int)((center - start) / bin)] = -60.0f; }
+        Spectrum result;
+        result.levels = levels.data();
+        result.count = bins;
+        result.startHz = start;
+        result.spanHz = span;
+        result.centerHz = center;
+        return result;
+    }
+
+    void execute(const ScanEngine::Command& command) {
+        if (command.kind == ScanEngine::Command::Kind::TuneCenter) {
+            center = vfo = command.frequencyHz;
+            ++retunes;
+        }
+        else if (command.kind == ScanEngine::Command::Kind::TuneChannel) {
+            vfo = command.frequencyHz;
+            // Like normal tuning: the view follows only when the VFO leaves it.
+            if (std::abs(vfo - center) > span * 0.4) { center = vfo + span * 0.25; }
+        }
+    }
+
+    // Runs the engine at 15 FFT frames per second until it reports an event.
+    ScanEngine::Event run(ScanEngine& engine, double seconds = 600.0) {
+        for (double end = now + seconds; now < end; now += 1.0 / 15.0) {
+            ScanEngine::Step step = engine.update(now, spectrum());
+            execute(step.command);
+            if (step.event != ScanEngine::Event::None) { return step.event; }
+        }
+        return ScanEngine::Event::None;
+    }
+};
+
+ScanSettings settingsFor(const char* band) {
+    const handheld::Band& info = handheld::bands()[handheld::findBand(band)];
+    ScanSettings settings;
+    settings.grid = { info.minHz, info.maxHz, (double)info.stepHz, (double)info.gridOffsetHz };
+    settings.channelWidthHz = info.bandwidthHz;
+    settings.thresholdDb = 10.0f;
+    settings.settleSeconds = 0.25;
+    settings.lingerSeconds = 2.0;
+    return settings;
+}
+
+bool near(double a, double b) { return std::abs(a - b) < 1.0; }
+
+std::vector<double> frequencies(const std::vector<Detection>& found) {
+    std::vector<double> result;
+    for (const Detection& station : found) { result.push_back(station.frequencyHz); }
+    return result;
+}
+
+void testDetection() {
+    Receiver rx;
+    rx.center = 100e6;
+    rx.dcSpike = false;
+    // A strong station lifts its neighbours; only its own channel counts.
+    rx.stations = { { 100.1e6, -40.0f, 150e3 }, { 99.5e6, -88.0f, 80e3 }, { 99.3e6, -95.0f, 80e3 } };
+    Spectrum spectrum = rx.spectrum();
+    float noise = handheld::noiseFloor(spectrum, spectrum.startHz, spectrum.endHz());
+    assert(noise > -101.5f && noise < -98.0f);
+    assert(std::isinf(handheld::channelLevel(spectrum, 50e6, 100e3)));
+
+    ChannelGrid fm = settingsFor("FM").grid;
+    std::vector<Detection> found = handheld::detectStations(spectrum, fm, 100e3, noise, 10.0f, 99.0e6, 101.0e6, 0.0);
+    assert(found.size() == 2);
+    assert(near(found[0].frequencyHz, 99.5e6) && near(found[1].frequencyHz, 100.1e6));
+    assert(found[1].snrDb > 55.0f);
+
+    // The range is inclusive and clipped to the grid.
+    found = handheld::detectStations(spectrum, fm, 100e3, noise, 10.0f, 100.1e6, 100.1e6, 0.0);
+    assert(found.size() == 1);
+    // A guarded channel on the DC spike is never reported.
+    rx.dcSpike = true;
+    rx.center = 99.7e6;
+    spectrum = rx.spectrum();
+    found = handheld::detectStations(spectrum, fm, 100e3, noise, 10.0f, 99.6e6, 99.8e6, 52e3);
+    assert(found.empty());
+}
+
+void testSeek() {
+    Receiver rx;
+    rx.stations = { { 89.1e6, -50.0f, 90e3 }, { 95.3e6, -60.0f, 90e3 }, { 107.9e6, -70.0f, 90e3 } };
+    ScanSettings fm = settingsFor("FM");
+    ScanEngine engine;
+
+    rx.center = rx.vfo = 88.1e6;
+    engine.seek(fm, rx.vfo, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 89.1e6));
+    assert(!engine.running());
+
+    // Several windows away.
+    engine.seek(fm, rx.vfo, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 95.3e6));
+    engine.seek(fm, rx.vfo, -1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 89.1e6));
+
+    // Wraps at the ends of the band, both ways.
+    rx.center = rx.vfo = 107.9e6;
+    engine.seek(fm, rx.vfo, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 89.1e6));
+    engine.seek(fm, rx.vfo, -1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 107.9e6));
+
+    // The DC spike of a window left on a channel is not a station...
+    rx.stations = { { 89.1e6, -50.0f, 90e3 }, { 95.3e6, -60.0f, 90e3 } };
+    rx.center = rx.vfo = 90.1e6;
+    engine.seek(fm, 89.5e6, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 95.3e6));
+    // ...but a real station there is still found, in a window of its own.
+    rx.stations.push_back({ 92.1e6, -60.0f, 90e3 });
+    rx.center = rx.vfo = 92.1e6;
+    engine.seek(fm, 91.5e6, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 92.1e6));
+
+    // Nothing on the band: one lap, then back to where it started.
+    rx.stations.clear();
+    rx.center = rx.vfo = 100.1e6;
+    engine.seek(fm, rx.vfo, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::NotFound && near(rx.vfo, 100.1e6));
+    assert(!engine.running());
+
+    // Outside the band the seek starts from its near end.
+    rx.stations = { { 76.1e6, -50.0f, 90e3 } };
+    rx.center = rx.vfo = 70e6;
+    engine.seek(fm, rx.vfo, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 76.1e6));
+}
+
+void testSweep() {
+    Receiver rx;
+    // Stations 400 kHz apart, a weak station just above the threshold, one
+    // below it, and stations at both ends of the band.
+    rx.stations = {
+        { 76.1e6, -70.0f, 90e3 }, { 88.5e6, -45.0f, 120e3 }, { 88.9e6, -65.0f, 90e3 },
+        { 94.7e6, -87.0f, 80e3 }, { 99.9e6, -94.0f, 80e3 }, { 101.1e6, -35.0f, 150e3 },
+        { 107.9e6, -60.0f, 90e3 },
+    };
+    std::vector<double> expected = { 76.1e6, 88.5e6, 88.9e6, 94.7e6, 101.1e6, 107.9e6 };
+    ScanSettings fm = settingsFor("FM");
+
+    for (double span : { 2.4e6, 1.024e6, 500e3, 250e3 }) {
+        ScanEngine engine;
+        rx.span = span;
+        rx.center = rx.vfo = 97.5e6;
+        engine.sweep(fm, rx.vfo, rx.now);
+        assert(engine.progress() == 0.0f);
+        assert(rx.run(engine, 3600.0) == ScanEngine::Event::SweepDone);
+        std::vector<double> found = frequencies(engine.found());
+        assert(found.size() == expected.size());
+        for (size_t i = 0; i < found.size(); ++i) { assert(near(found[i], expected[i])); }
+        // Back where the sweep started.
+        assert(near(rx.vfo, 97.5e6));
+        assert(!engine.running());
+    }
+
+    // Shortwave: 5 kHz raster, AM stations 7 kHz wide.
+    rx.span = 2.4e6;
+    rx.stations = { { 5960e3, -50.0f, 3.5e3 }, { 5990e3, -70.0f, 3.5e3 }, { 6070e3, -80.0f, 3.5e3 } };
+    ScanEngine engine;
+    engine.sweep(settingsFor("SW 49 m"), 6000e3, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::SweepDone);
+    std::vector<double> found = frequencies(engine.found());
+    assert(found.size() == 3 && near(found[0], 5960e3) && near(found[1], 5990e3) && near(found[2], 6070e3));
+
+    // PX channels sit on 26.965, 26.975 ... (5 kHz offset).
+    rx.stations = { { 27.065e6, -60.0f, 4e3 }, { 27.355e6, -70.0f, 4e3 } };
+    engine.sweep(settingsFor("PX"), 27.0e6, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::SweepDone);
+    found = frequencies(engine.found());
+    assert(found.size() == 2 && near(found[0], 27.065e6) && near(found[1], 27.355e6));
+}
+
+void testScan() {
+    Receiver rx;
+    rx.stations = { { 89.1e6, -50.0f, 90e3 }, { 95.3e6, -60.0f, 90e3 } };
+    ScanSettings fm = settingsFor("FM");
+    ScanEngine engine;
+    rx.center = rx.vfo = 88.1e6;
+    engine.scan(fm, rx.vfo, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 89.1e6));
+    assert(engine.running() && engine.holding());
+
+    // Stays while the station transmits...
+    assert(rx.run(engine, 10.0) == ScanEngine::Event::None && near(rx.vfo, 89.1e6));
+    // ...and moves on once it has been silent for the linger time.
+    rx.stations[0].on = false;
+    double silentAt = rx.now;
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 95.3e6));
+    assert(rx.now - silentAt >= fm.lingerSeconds);
+
+    // Pause keeps a silent station; resume leaves at once and wraps round.
+    rx.stations[0].on = true;
+    engine.pause();
+    rx.stations[1].on = false;
+    assert(rx.run(engine, 10.0) == ScanEngine::Event::None && near(rx.vfo, 95.3e6));
+    engine.resume();
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 89.1e6));
+
+    // An empty band keeps scanning rather than giving up.
+    rx.stations.clear();
+    assert(rx.run(engine, 120.0) == ScanEngine::Event::None && engine.running() && !engine.holding());
+    engine.stop();
+    assert(!engine.running());
+}
+
+void testStalledReceiver() {
+    // The receiver ignores retunes (stopped): the engine gives up.
+    Receiver rx;
+    rx.stations.clear();
+    ScanEngine engine;
+    rx.center = rx.vfo = 100.1e6;
+    engine.seek(settingsFor("FM"), rx.vfo, 1, rx.now);
+    ScanEngine::Event event = ScanEngine::Event::None;
+    for (int frame = 0; frame < 2000 && event == ScanEngine::Event::None; ++frame, rx.now += 1.0 / 15.0) {
+        ScanEngine::Step step = engine.update(rx.now, rx.spectrum());
+        if (step.command.kind == ScanEngine::Command::Kind::TuneChannel) { rx.execute(step.command); }
+        event = step.event;
+    }
+    assert(event == ScanEngine::Event::NotFound && !engine.running());
+}
+
+}
+
+int main() {
+    testDetection();
+    testSeek();
+    testSweep();
+    testScan();
+    testStalledReceiver();
+    std::puts("PASS: scanner seek, sweep and scan on simulated FM, shortwave and PX bands");
+    return 0;
+}

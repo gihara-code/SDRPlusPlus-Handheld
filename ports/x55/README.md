@@ -47,8 +47,9 @@ o launcher forçava essa interface). Em uma instalação comum,
 | R2 | Clique esquerdo do mouse virtual (segurar = arrastar) |
 | R1 | Clique direito do mouse virtual |
 | A | Abrir/confirmar pelo foco; volta ao modo foco se o cursor estiver ativo |
-| B | Voltar |
-| X | Próxima largura de filtro; durante scanner: salvar frequência |
+| B | Voltar; na tela principal, parar o scanner |
+| B + direcional cima/baixo | Seek: próxima estação acima/abaixo (tela principal) |
+| X | Próxima largura de filtro; no painel Scanner: salvar a frequência |
 | Y | Abrir Memories; em Memories, salvar a estação atual |
 | L1 / L2 | Aumentar/diminuir volume |
 | Select | Mute |
@@ -83,7 +84,39 @@ Faixas abaixo de 30 MHz (AM, ondas curtas, SSB, CW, PX) funcionam direto no
 RTL-SDR Blog V4. Dongles genéricos precisam de *direct sampling*: em
 **Source → HF input**, escolha `DIRECT Q`; ele é ligado só nas bandas de HF e
 desligado nas demais. Mudanças manuais depois de escolher a banda são
-mantidas; a banda continua valendo como faixa de frequências.
+mantidas; a banda continua valendo como faixa de frequências. Na primeira
+execução de uma instalação nova, a banda salva (FM) é aplicada uma vez, para
+já começar com de-ênfase de 75 µs e estéreo.
+
+### Scanner
+
+O scanner roda em segundo plano, com qualquer tela aberta, e aparece na barra
+superior (`SEEK`, `SCAN`, `HOLD`, `PAUSE` ou `SWEEP 45%`). Ele lê a FFT do
+waterfall: examina de uma vez todos os canais visíveis e só ressintoniza
+quando a janela acaba, como o módulo scanner do SDR++. Uma estação é um canal
+da grade da banda (FM 88,1, 88,3…; PX 26,965…) cujo nível passa o **limiar
+acima do ruído** e que é o mais forte entre os vizinhos, de modo que uma
+emissora forte não gera cópias nos canais ao lado. O pico DC do RTL-SDR fica
+sempre entre dois canais. O áudio fica mudo enquanto o scanner se move.
+
+- **Seek** (B + ▲/▼ na tela principal, ou Scanner → Seek up/down): vai à
+  próxima estação da banda naquela direção, dando a volta nas pontas; se não
+  houver nenhuma, volta à frequência inicial.
+- **Scan** (Scanner → Scan): percorre a banda sem parar, fica em cada estação
+  enquanto ela transmite e segue após o tempo de *linger* sem sinal. A pausa e
+  retoma; ao retomar, sai da estação na hora.
+- **Sweep to memories**: visita a banda inteira uma vez e grava as estações
+  encontradas na lista `Scan <banda>` de Memories (por exemplo `Scan FM`),
+  substituindo o resultado anterior da mesma banda. Uma varredura sem
+  estações mantém a lista anterior.
+
+A faixa é a banda sintonizada; fora das bandas valem Start/End/Step/Mode do
+painel. B, ◀ ▶ ou o analógico esquerdo param o scanner; seek e sweep
+interrompidos voltam à frequência inicial. O receptor precisa estar ligado.
+**Threshold** é a margem em dB acima do ruído (padrão 10 dB); **Settle time**
+é a espera após cada ressintonia para a FFT se atualizar (padrão 250 ms;
+aumente se ele pular estações com a FFT a menos de 15 quadros/s). Em
+**Memories**, a linha List mostra todas as listas ou só uma.
 
 ### Tela
 
@@ -104,9 +137,9 @@ textos e medidas juntos; o texto mínimo é de 24 px a 100%.
 
 O menu principal oferece Bands, Radio, Memories, Scanner, Source, Audio,
 Display, Settings, Receiver (start/stop), Desktop UI e Exit. Memories são as
-estações salvas no Frequency Manager real (Y salva; X duas vezes apaga). O scanner varre enquanto o painel Scanner está aberto, sem
-bloquear áudio ou renderização, e segura quando o SNR ultrapassa o limite
-configurado. As preferências são persistidas em `conf/config.json`.
+estações salvas no Frequency Manager real (Y salva; X duas vezes apaga),
+agrupadas por lista e em ordem de frequência. As preferências são persistidas
+em `conf/config.json`.
 O menu Radio traz banda (abre o menu Bands), demodulação, passo, filtro e,
 em WFM, estéreo e de-ênfase. Na tela principal, X percorre os filtros do modo
 em ciclo.
@@ -253,6 +286,10 @@ da imagem local original. O build registra o ID efetivamente usado.
 - Bands: 30 faixas para o Brasil com ajustes otimizados; Presets passam a
   se chamar Memories, com confirmação para apagar; de-ênfase, estéreo e
   direct sampling expostos pelas interfaces dos módulos.
+- Scanner em segundo plano por FFT: seek ▲▼, scan com linger e varredura da
+  banda para Memories; limiar relativo ao ruído, grade de canais da banda,
+  áudio mudo em movimento; testes unitários com receptor simulado
+  (`test_scanner.cpp`). A banda salva é aplicada na primeira execução.
 
 SDR++ é GPL-3.0; veja `licenses/` no pacote e `license` no código-fonte.
 
