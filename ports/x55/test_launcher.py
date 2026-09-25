@@ -35,7 +35,10 @@ ESUDO="$FIXTURE_ROOT/bin/esudo"
 GPTOKEYB="$FIXTURE_ROOT/bin/gptokeyb"
 CFW_NAME=ROCKNIX
 PM_CAN_MOUNT=Y
-get_controls() { :; }
+get_controls() {
+  export SDL_GAMECONTROLLERCONFIG_FILE="$FIXTURE_ROOT/gamecontrollerdb.txt"
+  sdl_controllerconfig="$(< "$SDL_GAMECONTROLLERCONFIG_FILE")"
+}
 pm_platform_helper() { test -f "$1"; }
 pm_finish() { echo finished >> "$FIXTURE_ROOT/cleanup.txt"; }
 ''')
@@ -67,6 +70,8 @@ from pathlib import Path
 Path(os.environ['FIXTURE_ROOT']+'/invocation.json').write_text(json.dumps({'cwd':os.getcwd(),'args':sys.argv[1:],'resolution':os.environ['CRUSTY_RESOLUTION'],'audio_buffer_ms':os.environ['SDRPP_AUDIO_BUFFER_MS']}))
 sys.exit(7)
 ''')
+    mapping = '19009b4d4b4800000111000000010000,retrogame_joypad,a:b1,rightx:a2,platform:Linux,\n'
+    (root / 'gamecontrollerdb.txt').write_text(mapping)
     env = dict(os.environ, FIXTURE_ROOT=str(root), PATH=str(root / 'bin') + ':' + os.environ['PATH'])
     def launch(gptk='sdrpp.gptk'):
         result = subprocess.run(['bash', str(ports / 'SDR++ X55.sh')], cwd='/', env=env,
@@ -75,6 +80,8 @@ sys.exit(7)
         invocation = json.loads((root / 'invocation.json').read_text())
         # No --handheld: the frontend saved in config.json must win.
         assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart'], 'resolution': '1280x720', 'audio_buffer_ms': '50'}, invocation
+        # GLFW gets the SDL mapping PortMaster generated.
+        assert (port / 'conf/gamecontrollerdb.txt').read_text() == mapping
         gptokeyb_args = (root / 'gptokeyb.txt').read_text().splitlines()
         assert gptokeyb_args == ['sdrpp.aarch64', '-c', str(port / gptk)], gptokeyb_args
     launch()
@@ -105,4 +112,4 @@ sys.exit(7)
     (port / 'controls.cfg').write_text('GPTK_PROFILE=fallback\n')
     launch('sdrpp-fallback.gptk')
     assert (root / 'cleanup.txt').read_text().splitlines() == ['finished'] * 6
-print('PASS: first-run config, preserved settings, saved frontend, gptk profiles, paths with spaces, working directory, exit status, cleanup')
+print('PASS: gamepad mapping for GLFW, first-run config, preserved settings, saved frontend, gptk profiles, paths with spaces, working directory, exit status, cleanup')

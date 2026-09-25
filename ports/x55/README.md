@@ -161,9 +161,20 @@ esconda algum botão do GLFW) e fornece o atalho de saída; analógicos, R1/R2 e
 L3/R3 ficam só com o GLFW, para não sintonizar duas vezes nem clicar onde o
 cursor oculto estiver.
 
-Se um firmware não expuser o controle ao GLFW (o `log.txt` mostra
-`Handheld input: native gamepad not detected` e aparece um aviso na tela),
-crie `sdrpp-x55/controls.cfg` com:
+O GLFW só trata um joystick como gamepad se tiver um mapeamento para ele, e
+não lê os mapeamentos SDL do PortMaster. Por isso o launcher copia o
+mapeamento gerado para o aparelho (`SDL_GAMECONTROLLERCONFIG_FILE`) para
+`conf/gamecontrollerdb.txt`, e o SDR++ o carrega no GLFW na inicialização,
+aceitando os GUIDs com CRC das SDL recentes e, se ainda assim o GUID não
+bater, o mapeamento com o mesmo nome do controle. O `log.txt` registra cada
+joystick encontrado:
+
+```text
+Handheld input: joystick 0 "<nome>" GUID <guid>, 6 axes, 17 buttons, gamepad: yes (...)
+```
+
+Se o controle não for reconhecido (`gamepad: NO MAPPING`, ou `native gamepad
+not detected` e um aviso na tela), crie `sdrpp-x55/controls.cfg` com:
 
 ```bash
 GPTK_PROFILE=fallback
@@ -271,6 +282,8 @@ da imagem local original. O build registra o ID efetivamente usado.
 - Cliques do mouse virtual em R2/R1, volume em L1/L2, Start longo alterna a
   interface; gamepad e mouse virtual também na interface desktop.
 - Perfil gptokeyb mínimo por padrão e `sdrpp-fallback.gptk` opcional.
+- Mapeamento SDL do PortMaster carregado no GLFW (GUIDs com CRC, busca pelo
+  nome do controle) e diagnóstico de cada joystick no `log.txt`.
 - Arrastar o waterfall no modo Handheld agora sintoniza o receptor.
 - Scanner: retomada não prende mais na mesma estação; início/fim sempre
   válidos; passo pela tabela de passos; modo padrão WFM.

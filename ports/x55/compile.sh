@@ -32,6 +32,12 @@ g++ -std=c++17 -O2 -I/src/core/src \
     -o /out/test-scanner
 /out/test-scanner
 
+g++ -std=c++17 -O2 -I/src/core/src \
+    /src/ports/x55/test_gamepad_mappings.cpp \
+    /src/core/src/gui/handheld/gamepad_mappings.cpp \
+    -o /out/test-gamepad-mappings
+/out/test-gamepad-mappings
+
 mapfile -t disabled_modules < <(
     sed -n 's/^option(\(OPT_BUILD_[A-Z0-9_]*\) .*/-D\1=OFF/p' /src/CMakeLists.txt
 )

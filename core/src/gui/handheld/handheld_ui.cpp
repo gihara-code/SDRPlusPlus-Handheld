@@ -1,5 +1,6 @@
 #include "handheld_ui.h"
 #include "bands.h"
+#include "gamepad_mappings.h"
 
 #include <backend.h>
 #include <core.h>
@@ -16,7 +17,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <numeric>
+#include <sstream>
+
+#ifndef __ANDROID__
+#include <GLFW/glfw3.h>
+#endif
 
 using handheld::Action;
 using ScanTask = handheld::ScanEngine::Task;
@@ -101,6 +108,7 @@ std::vector<widgets::Hint> panelHints() {
 
 void HandheldUI::init() {
     loadSettings();
+    setupGamepad();
     if (core::args["handheld"].b()) { enabled = true; }
     if (core::args["desktop"].b()) { enabled = false; }
     // Focus is managed by ControllerInput. ImGui's own gamepad navigation
@@ -125,6 +133,52 @@ void HandheldUI::init() {
         }
     }
     flog::info("Handheld UI: {0}", enabled ? "ON" : "OFF");
+}
+
+void HandheldUI::setupGamepad() {
+#ifndef __ANDROID__
+    // GLFW only treats a joystick as a gamepad when it has a mapping for it,
+    // and it does not read SDL's. PortMaster writes the device's mapping to
+    // the file in SDL_GAMECONTROLLERCONFIG_FILE; the launcher copies it next
+    // to config.json.
+    std::string mappings;
+    auto append = [&](const std::string& path) {
+        std::ifstream file(path);
+        if (!file) { return; }
+        std::stringstream text;
+        text << file.rdbuf();
+        mappings += text.str() + "\n";
+        flog::info("Handheld input: gamepad mappings from {0}", path);
+    };
+    append((std::string)core::args["root"] + "/gamecontrollerdb.txt");
+    if (const char* path = std::getenv("SDL_GAMECONTROLLERCONFIG_FILE")) { append(path); }
+    if (const char* text = std::getenv("SDL_GAMECONTROLLERCONFIG")) { mappings += std::string(text) + "\n"; }
+    std::string normalized = handheld::normalizeMappingGuids(mappings);
+    if (!normalized.empty()) { glfwUpdateGamepadMappings(normalized.c_str()); }
+
+    int present = 0;
+    for (int joystick = GLFW_JOYSTICK_1; joystick <= GLFW_JOYSTICK_LAST; ++joystick) {
+        if (!glfwJoystickPresent(joystick)) { continue; }
+        ++present;
+        const char* name = glfwGetJoystickName(joystick);
+        const char* guid = glfwGetJoystickGUID(joystick);
+        std::string how = "built-in or GUID";
+        if (!glfwJoystickIsGamepad(joystick) && name && guid) {
+            // Same pad, different GUID (another SDL or kernel version).
+            std::string mapping = handheld::mappingForName(mappings, name, guid);
+            if (!mapping.empty()) { glfwUpdateGamepadMappings(mapping.c_str()); }
+            how = "by name";
+        }
+        int axes = 0;
+        int buttons = 0;
+        glfwGetJoystickAxes(joystick, &axes);
+        glfwGetJoystickButtons(joystick, &buttons);
+        bool gamepad = glfwJoystickIsGamepad(joystick);
+        flog::info("Handheld input: joystick {0} \"{1}\" GUID {2}, {3} axes, {4} buttons, gamepad: {5}",
+            joystick, name ? name : "?", guid ? guid : "?", axes, buttons, gamepad ? "yes (" + how + ")" : "NO MAPPING");
+    }
+    if (!present) { flog::warn("Handheld input: GLFW sees no joystick (check /dev/input permissions)"); }
+#endif
 }
 
 void HandheldUI::processInput() {

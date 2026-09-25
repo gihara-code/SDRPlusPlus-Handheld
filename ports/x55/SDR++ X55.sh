@@ -35,6 +35,13 @@ if [ ! -f conf/.frontend-0.6 ]; then
     touch conf/.frontend-0.6
 fi
 chmod +x sdrpp.aarch64 run-app.sh
+# SDR++ reads the pad through GLFW, which ignores SDL's mapping variables:
+# hand it the mapping PortMaster generated for this device.
+if [ -n "$SDL_GAMECONTROLLERCONFIG_FILE" ] && [ -f "$SDL_GAMECONTROLLERCONFIG_FILE" ]; then
+    cp "$SDL_GAMECONTROLLERCONFIG_FILE" conf/gamecontrollerdb.txt
+elif [ -n "$sdl_controllerconfig" ]; then
+    printf '%s\n' "$sdl_controllerconfig" > conf/gamecontrollerdb.txt
+fi
 
 weston_dir=/tmp/weston
 weston_runtime=weston_pkg_0.2

@@ -59,6 +59,8 @@ private:
     };
 
     void loadSettings();
+    // Loads SDL gamepad mappings into GLFW and logs every joystick found.
+    void setupGamepad();
     template <typename T>
     void saveSetting(const char* name, T value);
 
