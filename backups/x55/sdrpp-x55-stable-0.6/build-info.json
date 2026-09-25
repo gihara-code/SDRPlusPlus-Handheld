@@ -1,0 +1,39 @@
+{
+  "port_version": "0.6",
+  "upstream_commit": "052167962dbf9adc2a02825f2f428e7613255d50",
+  "builder_image": "sha256:5a5e8cfd1a2c04d602ef4c94904ce4ca5a2d430feb01490c2e0eccfa69884521",
+  "compiler": "g++ (Ubuntu 9.4.0-1ubuntu1~20.04.2) 9.4.0",
+  "modules": [
+    "audio_sink",
+    "frequency_manager",
+    "radio",
+    "rtl_sdr_source"
+  ],
+  "minimum_glibc_symbols": "GLIBC_2.30",
+  "external_libraries": [
+    "libGL.so.1",
+    "libGLX.so.0",
+    "libGLdispatch.so.0",
+    "libX11.so.6",
+    "libXau.so.6",
+    "libXdmcp.so.6",
+    "libasound.so.2",
+    "libc.so.6",
+    "libdl.so.2",
+    "libgcc_s.so.1",
+    "libm.so.6",
+    "libpthread.so.0",
+    "libstdc++.so.6",
+    "libxcb.so.1"
+  ],
+  "device_tested": false,
+  "dependencies": {
+    "fftw3f": "3.3.8",
+    "volk": "2.2",
+    "glfw3": "3.3.2",
+    "libzstd": "1.4.4",
+    "librtlsdr": "2.0.3",
+    "libusb-1.0": "1.0.23",
+    "rtaudio": "6.0.1"
+  }
+}
