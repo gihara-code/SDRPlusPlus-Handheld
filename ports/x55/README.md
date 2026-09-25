@@ -166,11 +166,15 @@ não lê os mapeamentos SDL do PortMaster. Por isso o launcher copia o
 mapeamento gerado para o aparelho (`SDL_GAMECONTROLLERCONFIG_FILE`) para
 `conf/gamecontrollerdb.txt`, e o SDR++ o carrega no GLFW na inicialização,
 aceitando os GUIDs com CRC das SDL recentes e, se ainda assim o GUID não
-bater, o mapeamento com o mesmo nome do controle. O `log.txt` registra cada
-joystick encontrado:
+bater, o mapeamento com o mesmo nome do controle. O GLFW 3.3 descarta sem
+aviso mapeamentos com os modificadores de saída do SDL (`+leftx:b5`), como o
+que o PortMaster gera para o `retrogame_joypad` do X55; nesse caso o próprio
+SDR++ aplica o mapeamento aos eixos e botões brutos. O `log.txt` registra o
+mapeamento usado e cada joystick encontrado:
 
 ```text
-Handheld input: joystick 0 "<nome>" GUID <guid>, 6 axes, 17 buttons, gamepad: yes (...)
+Handheld input: SDL mapping for "retrogame_joypad": <linha do gamecontrollerdb>
+Handheld input: joystick 0 "retrogame_joypad" GUID <guid>, 4 axes, 17 buttons, 0 hats, gamepad: yes (SDR++)
 ```
 
 Se o controle não for reconhecido (`gamepad: NO MAPPING`, ou `native gamepad
@@ -283,7 +287,9 @@ da imagem local original. O build registra o ID efetivamente usado.
   interface; gamepad e mouse virtual também na interface desktop.
 - Perfil gptokeyb mínimo por padrão e `sdrpp-fallback.gptk` opcional.
 - Mapeamento SDL do PortMaster carregado no GLFW (GUIDs com CRC, busca pelo
-  nome do controle) e diagnóstico de cada joystick no `log.txt`.
+  nome do controle); quando o GLFW 3.3 o rejeita, o SDR++ aplica o mapeamento
+  sozinho (modificadores de saída, meio eixo, hats). Diagnóstico de cada
+  joystick no `log.txt`.
 - Arrastar o waterfall no modo Handheld agora sintoniza o receptor.
 - Scanner: retomada não prende mais na mesma estação; início/fim sempre
   válidos; passo pela tabela de passos; modo padrão WFM.

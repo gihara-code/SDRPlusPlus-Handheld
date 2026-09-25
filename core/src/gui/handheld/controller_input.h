@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include "gamepad_mappings.h"
 #include "virtual_mouse.h"
 
 namespace handheld {
@@ -42,6 +43,12 @@ public:
     void deactivateVirtualMouse() { virtualMouse.deactivate(); }
 
     float tuneAxis() const { return leftX; }
+    // For a joystick GLFW has no usable mapping for: SDR++ applies this SDL
+    // mapping to its raw axes and buttons instead.
+    void setFallbackMapping(int joystick, const GamepadMapping& mapping) {
+        fallbackJoystick = joystick;
+        fallbackMapping = mapping;
+    }
 
     static constexpr float LONG_PRESS_SECONDS = 1.0f;
 
@@ -68,6 +75,8 @@ private:
     bool leftTriggerDown = false;
     bool rightTriggerDown = false;
     VirtualMouse virtualMouse;
+    int fallbackJoystick = -1;
+    GamepadMapping fallbackMapping;
 };
 
 }

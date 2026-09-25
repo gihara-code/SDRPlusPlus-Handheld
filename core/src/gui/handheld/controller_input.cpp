@@ -70,6 +70,21 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
             break;
         }
     }
+    if (!gamepadConnected && fallbackJoystick >= 0 && glfwJoystickPresent(fallbackJoystick)) {
+        int axisCount = 0;
+        int buttonCount = 0;
+        int hatCount = 0;
+        const float* axes = glfwGetJoystickAxes(fallbackJoystick, &axisCount);
+        const unsigned char* rawButtons = glfwGetJoystickButtons(fallbackJoystick, &buttonCount);
+        const unsigned char* hats = glfwGetJoystickHats(fallbackJoystick, &hatCount);
+        if (axes || rawButtons) {
+            GamepadState state = applyMapping(fallbackMapping, axes, axes ? axisCount : 0,
+                rawButtons, rawButtons ? buttonCount : 0, hats, hats ? hatCount : 0);
+            std::copy(state.buttons.begin(), state.buttons.end(), pad.buttons);
+            std::copy(state.axes.begin(), state.axes.end(), pad.axes);
+            gamepadConnected = true;
+        }
+    }
 
     if (gamepadConnected) {
         auto button = [&](int id) { return pad.buttons[id] == GLFW_PRESS; };

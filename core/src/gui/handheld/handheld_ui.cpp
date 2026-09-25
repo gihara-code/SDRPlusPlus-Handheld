@@ -157,25 +157,40 @@ void HandheldUI::setupGamepad() {
     if (!normalized.empty()) { glfwUpdateGamepadMappings(normalized.c_str()); }
 
     int present = 0;
+    bool fallbackJoystickSet = false;
     for (int joystick = GLFW_JOYSTICK_1; joystick <= GLFW_JOYSTICK_LAST; ++joystick) {
         if (!glfwJoystickPresent(joystick)) { continue; }
         ++present;
         const char* name = glfwGetJoystickName(joystick);
         const char* guid = glfwGetJoystickGUID(joystick);
-        std::string how = "built-in or GUID";
+        std::string how = "GLFW";
         if (!glfwJoystickIsGamepad(joystick) && name && guid) {
             // Same pad, different GUID (another SDL or kernel version).
             std::string mapping = handheld::mappingForName(mappings, name, guid);
             if (!mapping.empty()) { glfwUpdateGamepadMappings(mapping.c_str()); }
-            how = "by name";
+            how = "GLFW, by name";
+        }
+        if (!glfwJoystickIsGamepad(joystick) && name && guid && !fallbackJoystickSet) {
+            // GLFW 3.3 silently drops mappings with SDL output modifiers
+            // ("+leftx:b5"); apply the mapping in SDR++ instead.
+            std::string line = handheld::findMapping(mappings, name, guid);
+            handheld::GamepadMapping mapping;
+            if (!line.empty() && handheld::parseMapping(line, mapping)) {
+                input.setFallbackMapping(joystick, mapping);
+                fallbackJoystickSet = true;
+                how = "SDR++";
+            }
+            flog::info("Handheld input: SDL mapping for \"{0}\": {1}", name, line.empty() ? "none" : line);
         }
         int axes = 0;
         int buttons = 0;
+        int hats = 0;
         glfwGetJoystickAxes(joystick, &axes);
         glfwGetJoystickButtons(joystick, &buttons);
-        bool gamepad = glfwJoystickIsGamepad(joystick);
-        flog::info("Handheld input: joystick {0} \"{1}\" GUID {2}, {3} axes, {4} buttons, gamepad: {5}",
-            joystick, name ? name : "?", guid ? guid : "?", axes, buttons, gamepad ? "yes (" + how + ")" : "NO MAPPING");
+        glfwGetJoystickHats(joystick, &hats);
+        bool gamepad = glfwJoystickIsGamepad(joystick) || how == "SDR++";
+        flog::info("Handheld input: joystick {0} \"{1}\" GUID {2}, {3} axes, {4} buttons, {5} hats, gamepad: {6}",
+            joystick, name ? name : "?", guid ? guid : "?", axes, buttons, hats, gamepad ? "yes (" + how + ")" : "NO MAPPING");
     }
     if (!present) { flog::warn("Handheld input: GLFW sees no joystick (check /dev/input permissions)"); }
 #endif

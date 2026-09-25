@@ -31,6 +31,12 @@ extern "C" int glfwJoystickIsGamepad(int joystick) {
     return joystick == GLFW_JOYSTICK_1 ? GLFW_TRUE : GLFW_FALSE;
 }
 
+// Raw joystick access is only used for pads without a GLFW mapping.
+extern "C" int glfwJoystickPresent(int) { return GLFW_FALSE; }
+extern "C" const float* glfwGetJoystickAxes(int, int* count) { *count = 0; return nullptr; }
+extern "C" const unsigned char* glfwGetJoystickButtons(int, int* count) { *count = 0; return nullptr; }
+extern "C" const unsigned char* glfwGetJoystickHats(int, int* count) { *count = 0; return nullptr; }
+
 extern "C" int glfwGetGamepadState(int joystick, GLFWgamepadstate* state) {
     if (joystick != GLFW_JOYSTICK_1) { return GLFW_FALSE; }
     *state = fakeGamepad;
