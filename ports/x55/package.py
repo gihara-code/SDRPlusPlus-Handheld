@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Stage the ARM64 port and create local binary/source archives."""
+"""Stage the ARM64 port and create local binary/source archives.
+
+SDRPP_PORT picks the device (x55 by default, r36s); every port packages the
+same binary. SDRPP_BUILD is where compile.sh left it (default /out).
+"""
 import hashlib
 import json
 import os
@@ -13,8 +17,12 @@ import zipfile
 
 SRC = Path('/src')
 OUT = Path('/out')
+DEVICE = os.environ.get('SDRPP_PORT', 'x55')
+PORT_SRC = SRC / 'ports' / DEVICE
+PORT_VERSION = {'x55': '0.6', 'r36s': '0.7'}[DEVICE]
+CMAKE = Path(os.environ.get('SDRPP_BUILD', '/out')) / 'cmake'
 STAGE = OUT / 'package'
-PORT = STAGE / 'sdrpp-x55'
+PORT = STAGE / ('sdrpp-' + DEVICE)
 LIBS = PORT / 'libs.aarch64'
 MODULES = {
     'rtl_sdr_source': 'source_modules',
@@ -42,19 +50,28 @@ def stage():
         shutil.rmtree(STAGE)
     for directory in (LIBS, PORT / 'modules', PORT / 'licenses'):
         directory.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(OUT / 'cmake/sdrpp', PORT / 'sdrpp.aarch64')
-    shutil.copy2(OUT / 'cmake/core/libsdrpp_core.so', LIBS)
+    shutil.copy2(CMAKE / 'sdrpp', PORT / 'sdrpp.aarch64')
+    shutil.copy2(CMAKE / 'core/libsdrpp_core.so', LIBS)
     for module, folder in MODULES.items():
-        shutil.copy2(OUT / 'cmake' / folder / module / (module + '.so'), PORT / 'modules')
+        shutil.copy2(CMAKE / folder / module / (module + '.so'), PORT / 'modules')
     shutil.copytree(SRC / 'root/res', PORT / 'res', ignore=shutil.ignore_patterns('*:Zone.Identifier'))
     for name in ('sdrpp.gptk', 'sdrpp-fallback.gptk', 'run-app.sh', 'README.md'):
-        shutil.copy2(SRC / 'ports/x55' / name, PORT / name)
-    shutil.copy2(SRC / 'ports/x55/config.json', PORT / 'config.default.json')
-    shutil.copy2(SRC / 'ports/x55/SDR++ X55.sh', STAGE)
-    shutil.copy2(SRC / 'ports/x55/port.json', PORT / 'sdrpp-x55.port.json')
+        shutil.copy2(PORT_SRC / name, PORT / name)
+    shutil.copy2(PORT_SRC / 'config.json', PORT / 'config.default.json')
+    # Optional first-run RTL-SDR settings (the R3xS lowers the sample rate).
+    if (PORT_SRC / 'rtl_sdr_config.json').exists():
+        shutil.copy2(PORT_SRC / 'rtl_sdr_config.json', PORT / 'rtl_sdr_config.default.json')
+    launchers = sorted(PORT_SRC.glob('SDR++ *.sh'))
+    if len(launchers) != 1:
+        raise RuntimeError('Expected one launcher in {}: {}'.format(PORT_SRC, launchers))
+    shutil.copy2(launchers[0], STAGE)
+    shutil.copy2(PORT_SRC / 'port.json', PORT / ('sdrpp-' + DEVICE + '.port.json'))
     shutil.copy2(SRC / 'license', PORT / 'licenses/LICENSE.sdrpp.txt')
     shutil.copy2(SRC / 'core/libcorrect/LICENSE', PORT / 'licenses/LICENSE.libcorrect.txt')
 
+    # The build tree's RUNPATH names /out/cmake, which is elsewhere when
+    # another port packages it (SDRPP_BUILD): resolve the core from LIBS.
+    os.environ['LD_LIBRARY_PATH'] = str(LIBS)
     queue = [PORT / 'sdrpp.aarch64', LIBS / 'libsdrpp_core.so'] + sorted((PORT / 'modules').glob('*.so'))
     seen = set()
     externals = set()
@@ -118,7 +135,8 @@ def stage():
     (OUT / 'dependencies.txt').write_text('\n'.join(audit))
     max_glibc = max(versions, key=lambda v: tuple(map(int, v[6:].split('.'))))
     info = {
-        'port_version': '0.6',
+        'port_version': PORT_VERSION,
+        'device': DEVICE,
         'upstream_commit': '052167962dbf9adc2a02825f2f428e7613255d50',
         'builder_image': os.environ.get('SDRPP_IMAGE_ID', 'unknown'),
         'compiler': command('g++', '--version').splitlines()[0],
@@ -132,7 +150,7 @@ def stage():
     (PORT / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n')
     (PORT / 'run-app.sh').chmod(0o755)
     (PORT / 'sdrpp.aarch64').chmod(0o755)
-    (STAGE / 'SDR++ X55.sh').chmod(0o644)
+    (STAGE / launchers[0].name).chmod(0o644)
     print('Staged {} ELF files; minimum symbols: {}'.format(len(elf_files), max_glibc))
 
 
@@ -144,15 +162,16 @@ def archive():
     shutil.copy2(OUT / 'smoke-result.json', PORT)
     dist = OUT / 'dist'
     dist.mkdir(exist_ok=True)
-    binary = dist / 'sdrpp-x55.zip'
+    binary = dist / ('sdrpp-' + DEVICE + '.zip')
     with zipfile.ZipFile(binary, 'w', zipfile.ZIP_DEFLATED) as z:
         for path in sorted(STAGE.rglob('*')):
             if path.is_file():
                 z.write(path, path.relative_to(STAGE))
-    source = dist / 'sdrpp-x55-source.tar.gz'
+    source = dist / ('sdrpp-' + DEVICE + '-source.tar.gz')
     def source_filter(member):
         parts = Path(member.name).parts
-        if any(p in ('.git', '.agents', '.codex', 'build-x55', '__pycache__') for p in parts):
+        # Build trees and earlier releases (backups/) are not source.
+        if any(p in ('.git', '.agents', '.codex', 'backups', '__pycache__') or p.startswith('build-') for p in parts):
             return None
         if member.name.endswith(':Zone.Identifier'):
             return None

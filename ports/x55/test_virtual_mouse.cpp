@@ -280,9 +280,54 @@ int main() {
     assert(!io.MouseDown[ImGuiMouseButton_Left]);
     fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_RELEASE;
     controller.update(0.016f, 0.18f, config);
+    // The X55 keeps R1/R2 as mouse buttons and the right stick as a cursor.
+    assert(!controller.down(handheld::Action::SeekUp) && !controller.down(handheld::Action::SeekDown));
+    assert(controller.fineTuneAxis() == 0.0f && controller.zoomAxis() == 0.0f);
+
+    // Handheld-only ports (R35S/R36S): R1 seeks up, R2 seeks down, the right
+    // stick fine-tunes and zooms, and nothing reaches the mouse.
+    handheld::ControllerInput handheldOnly;
+    handheldOnly.setHandheldOnly(true);
+    resetGamepad();
+    handheldOnly.update(0.016f, 0.18f, config);
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(handheldOnly.pressed(handheld::Action::SeekUp));
+    assert(!handheldOnly.down(handheld::Action::SeekDown));
+    assert(!io.MouseDown[ImGuiMouseButton_Right]);
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] = GLFW_RELEASE;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = 1.0f;
+    handheldOnly.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(handheldOnly.pressed(handheld::Action::SeekDown));
+    assert(!handheldOnly.down(handheld::Action::SeekUp));
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] = -1.0f;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = 1.0f;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] = -0.1f;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.fineTuneAxis() == 1.0f);
+    assert(handheldOnly.zoomAxis() == 0.0f); // inside the deadzone
+    assert(!handheldOnly.virtualMouseActive());
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = 0.0f;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y] = -1.0f;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.zoomAxis() == -1.0f);
+    assert(!handheldOnly.virtualMouseActive());
+    resetGamepad();
+    handheldOnly.update(0.016f, 0.18f, config);
+    // gptokeyb mirrors R1/R2 as F5/F6.
+    io.AddKeyEvent(ImGuiKey_F6, true);
+    advanceFrame();
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.pressed(handheld::Action::SeekDown));
+    io.AddKeyEvent(ImGuiKey_F6, false);
+    advanceFrame();
+    handheldOnly.update(0.016f, 0.18f, config);
 
     ImGui::EndFrame();
     ImGui::DestroyContext();
-    std::puts("PASS: virtual mouse, R2/R1 clicks with reveal, L1/L2 volume, Start long-press, merged gptokeyb input");
+    std::puts("PASS: virtual mouse, R2/R1 clicks with reveal, L1/L2 volume, Start long-press, merged gptokeyb input, handheld-only R1/R2 seek and right stick");
     return 0;
 }

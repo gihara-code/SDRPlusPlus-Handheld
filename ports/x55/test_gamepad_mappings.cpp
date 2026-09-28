@@ -1,3 +1,4 @@
+#include <gui/handheld/evdev_gamepad.h>
 #include <gui/handheld/gamepad_mappings.h>
 
 #include <cassert>
@@ -78,6 +79,14 @@ int main() {
     assert(!handheld::parseMapping("03000000000000000000000000000000,x,a:b0,platform:Windows,", sticks));
     assert(!handheld::parseMapping("03000000000000000000000000000000,x,hint:foo,", sticks));
 
-    std::puts("PASS: SDL mappings for GLFW (CRC GUIDs, name fallback, platforms, output modifiers)");
+    // Pads read from /dev/input get the SDL GUID from their evdev IDs (CRC
+    // left 0) and find PortMaster's mapping. IDs of the R35S's r33s_joypad.
+    const std::string evdevGuid = handheld::EvdevGamepad::sdlGuid(0x19, 0x0001, 0x0aa2, 0x0100);
+    assert(evdevGuid == "1900000001000000a20a000000010000");
+    const std::string r35s = "190014b301000000a20a000000010000,r33s_joypad,a:b1,b:b0,platform:Linux,\n";
+    assert(handheld::findMapping(r35s, "r33s_joypad", evdevGuid) == "190014b301000000a20a000000010000,r33s_joypad,a:b1,b:b0,platform:Linux,");
+    assert(handheld::findMapping(r35s, "other", evdevGuid) == "190014b301000000a20a000000010000,r33s_joypad,a:b1,b:b0,platform:Linux,");
+
+    std::puts("PASS: SDL mappings for GLFW (CRC GUIDs, name fallback, platforms, output modifiers, evdev GUIDs)");
     return 0;
 }

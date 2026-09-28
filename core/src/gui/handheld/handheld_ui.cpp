@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <numeric>
 #include <sstream>
@@ -97,8 +98,13 @@ int snapInterval(double step, int band) {
     return snap;
 }
 
-std::vector<widgets::Hint> panelHints() {
+std::vector<widgets::Hint> panelHints(bool virtualMouse) {
+    if (!virtualMouse) { return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "START", "CLOSE" } }; }
     return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "R2", "CLICK" }, { "START", "CLOSE" } };
+}
+
+std::string sampleRateText(double rate) {
+    return rate >= 1000000.0 ? formatText("%.3f MS/s", rate / 1000000.0) : formatText("%.0f kS/s", rate / 1000.0);
 }
 
 }
@@ -109,8 +115,17 @@ std::vector<widgets::Hint> panelHints() {
 void HandheldUI::init() {
     loadSettings();
     setupGamepad();
-    if (core::args["handheld"].b()) { enabled = true; }
-    if (core::args["desktop"].b()) { enabled = false; }
+    input.setHandheldOnly(handheldOnly);
+    if (handheldOnly) {
+        // There is no desktop frontend to fall back to, whatever the config
+        // or command line say.
+        enabled = true;
+        virtualMouseConfig.enabled = false;
+    }
+    else {
+        if (core::args["handheld"].b()) { enabled = true; }
+        if (core::args["desktop"].b()) { enabled = false; }
+    }
     // Focus is managed by ControllerInput. ImGui's own gamepad navigation
     // would claim L1/R1/L2/R2, which are volume and mouse buttons here.
     ImGui::GetIO().ConfigFlags &= ~(ImGuiConfigFlags_NavEnableGamepad | ImGuiConfigFlags_NavEnableKeyboard);
@@ -126,13 +141,14 @@ void HandheldUI::init() {
             { "quick", Screen::Quick }, { "menu", Screen::Menu }, { "bands", Screen::Bands },
             { "radio", Screen::Radio }, { "memories", Screen::Memories }, { "presets", Screen::Memories }, { "scanner", Screen::Scanner }, { "source", Screen::Source },
             { "audio", Screen::Audio }, { "display", Screen::Display }, { "settings", Screen::Settings },
-            { "exit", Screen::ExitConfirm }
+            { "exit", Screen::ExitConfirm }, { "biast", Screen::BiasTConfirm }
         };
         for (const auto& [name, target] : names) {
             if (std::strcmp(start, name) == 0) { openScreen(target); }
         }
+        if (std::strcmp(start, "spectrum") == 0 && handheldOnly) { spectrumOnly = true; }
     }
-    flog::info("Handheld UI: {0}", enabled ? "ON" : "OFF");
+    flog::info("Handheld UI: {0}{1}", enabled ? "ON" : "OFF", handheldOnly ? " (handheld only, no virtual mouse)" : "");
 }
 
 void HandheldUI::setupGamepad() {
@@ -158,6 +174,7 @@ void HandheldUI::setupGamepad() {
 
     int present = 0;
     bool fallbackJoystickSet = false;
+    bool glfwGamepad = false;
     for (int joystick = GLFW_JOYSTICK_1; joystick <= GLFW_JOYSTICK_LAST; ++joystick) {
         if (!glfwJoystickPresent(joystick)) { continue; }
         ++present;
@@ -189,10 +206,34 @@ void HandheldUI::setupGamepad() {
         glfwGetJoystickButtons(joystick, &buttons);
         glfwGetJoystickHats(joystick, &hats);
         bool gamepad = glfwJoystickIsGamepad(joystick) || how == "SDR++";
+        glfwGamepad = glfwGamepad || gamepad;
         flog::info("Handheld input: joystick {0} \"{1}\" GUID {2}, {3} axes, {4} buttons, {5} hats, gamepad: {6}",
             joystick, name ? name : "?", guid ? guid : "?", axes, buttons, hats, gamepad ? "yes (" + how + ")" : "NO MAPPING");
     }
-    if (!present) { flog::warn("Handheld input: GLFW sees no joystick (check /dev/input permissions)"); }
+    if (!present) { flog::warn("Handheld input: GLFW sees no joystick"); }
+    if (glfwGamepad) { return; }
+
+    // GLFW lists no usable pad (the R35S under Westonpack): log every input
+    // device and read the first one with an SDL mapping directly.
+    bool opened = false;
+    for (const handheld::EvdevGamepad::DeviceInfo& device : handheld::EvdevGamepad::scan()) {
+        std::string state = device.openError ? "open error " + std::to_string(device.openError) : "open ok";
+        if (device.libcError != device.openError) {
+            state += device.libcError ? ", libc open error " + std::to_string(device.libcError) : ", libc open ok";
+        }
+        if (device.grabbed) { state += ", grabbed by another process"; }
+        flog::info("Handheld input: evdev {0} \"{1}\" GUID {2}, {3} buttons, {4} axes, {5} hats, {6}",
+            device.path, device.name, device.guid, device.buttons, device.axes, device.hats, state);
+        if (opened || device.openError || device.buttons < 4) { continue; }
+        std::string line = handheld::findMapping(mappings, device.name, device.guid);
+        handheld::GamepadMapping mapping;
+        if (line.empty() || !handheld::parseMapping(line, mapping)) { continue; }
+        if (input.setEvdevGamepad(device.path, mapping)) {
+            opened = true;
+            flog::info("Handheld input: reading {0} directly, gamepad: yes (evdev), SDL mapping: {1}", device.path, line);
+        }
+    }
+    if (!opened) { flog::warn("Handheld input: no gamepad with an SDL mapping in /dev/input either"); }
 #endif
 }
 
@@ -211,6 +252,8 @@ void HandheldUI::processInput() {
     }
 
     handleAudioButtons();
+    applyPendingSampleRate();
+    logDisplayAndLoad();
 
     // First start of a new install: the radio module still has its generic
     // defaults (European 50 us de-emphasis), so apply the saved band once.
@@ -224,9 +267,47 @@ void HandheldUI::processInput() {
     updateScanner();
 
     if (input.longPressed(Action::Menu)) {
-        setEnabled(!enabled);
-        showToast(enabled ? "HANDHELD UI" : "DESKTOP UI - HOLD START TO RETURN");
+        if (handheldOnly) {
+            spectrumOnly = !spectrumOnly;
+            openScreen(Screen::Main, false);
+            showToast(spectrumOnly ? "SPECTRUM VIEW - HOLD START TO RETURN" : "RECEIVER VIEW");
+        }
+        else {
+            setEnabled(!enabled);
+            showToast(enabled ? "HANDHELD UI" : "DESKTOP UI - HOLD START TO RETURN");
+        }
     }
+}
+
+void HandheldUI::logDisplayAndLoad() {
+    ImGuiIO& io = ImGui::GetIO();
+    if (io.DisplaySize.x > 0.0f && (io.DisplaySize.x != loggedDisplay.x || io.DisplaySize.y != loggedDisplay.y)) {
+        loggedDisplay = io.DisplaySize;
+        widgets::Layout layout = widgets::makeLayout(fontScale);
+        flog::info("Handheld display: {0}x{1}, framebuffer scale {2}, {3} layout, scale {4}",
+            (int)io.DisplaySize.x, (int)io.DisplaySize.y, formatText("%.2f", io.DisplayFramebufferScale.x),
+            layout.compact ? "compact" : "wide", formatText("%.2f", layout.scale));
+    }
+
+    // std::clock() is the CPU time of every thread: 100% is one full core.
+    double now = ImGui::GetTime();
+    double cpu = (double)std::clock() / CLOCKS_PER_SEC;
+    if (loadWindowStart < 0.0) {
+        loadWindowStart = now;
+        loadWindowCpu = cpu;
+        loadWindowFrames = 0;
+        return;
+    }
+    ++loadWindowFrames;
+    double elapsed = now - loadWindowStart;
+    if (elapsed < 60.0) { return; }
+    flog::info("Handheld load: {0} fps, CPU {1}% of one core, {2}, {3}",
+        (int)std::lround(loadWindowFrames / elapsed), (int)std::lround(100.0 * (cpu - loadWindowCpu) / elapsed),
+        sourceControls.available() ? sampleRateText(sourceControls.sampleRate()) : std::string("no RTL-SDR"),
+        gui::mainWindow.isPlaying() ? "receiving" : "stopped");
+    loadWindowStart = now;
+    loadWindowCpu = cpu;
+    loadWindowFrames = 0;
 }
 
 void HandheldUI::drawOverlay() {
@@ -237,6 +318,7 @@ void HandheldUI::drawOverlay() {
 void HandheldUI::loadSettings() {
     core::configManager.acquire();
     enabled = core::configManager.conf["handheldUI"];
+    handheldOnly = core::configManager.conf["handheldOnly"];
     basicMode = core::configManager.conf["handheldBasicMode"];
     fontScale = core::configManager.conf["handheldFontScale"];
     deadzone = core::configManager.conf["handheldDeadzone"];
@@ -254,6 +336,7 @@ void HandheldUI::loadSettings() {
     tuningStep = core::configManager.conf["handheldStep"];
     std::string band = core::configManager.conf["handheldBand"];
     hfDirectSampling = core::configManager.conf["handheldHfDirectSampling"];
+    fmStereo = core::configManager.conf["handheldFmStereo"];
     scannerStart = core::configManager.conf["handheldScannerStart"];
     scannerEnd = core::configManager.conf["handheldScannerEnd"];
     scannerStep = core::configManager.conf["handheldScannerStep"];
@@ -292,6 +375,7 @@ void HandheldUI::saveSetting(const char* name, T value) {
 }
 
 void HandheldUI::setEnabled(bool value, bool persist) {
+    if (handheldOnly && !value) { return; }
     if (persist) { saveSetting("handheldUI", value); }
     if (value == enabled) { return; }
     enabled = value;
@@ -376,6 +460,67 @@ void HandheldUI::changeGain(int direction) {
     showToast(formatText("GAIN %.1f dB", sourceControls.gainDb()));
 }
 
+void HandheldUI::changeSampleRate(int direction) {
+    if (!direction || !sourceControls.available()) { return; }
+    double from = pendingSampleRate > 0.0 ? pendingSampleRate : sourceControls.sampleRate();
+    pendingSampleRate = sourceControls.nextSampleRate(from, direction);
+    pendingSampleRateAt = ImGui::GetTime() + 0.8;
+    showToast("SAMPLE RATE " + sampleRateText(pendingSampleRate));
+}
+
+void HandheldUI::applyPendingSampleRate() {
+    if (pendingSampleRate <= 0.0 || ImGui::GetTime() < pendingSampleRateAt) { return; }
+    double rate = pendingSampleRate;
+    pendingSampleRate = 0.0;
+    if (!sourceControls.available() || rate == sourceControls.sampleRate()) { return; }
+    bool playing = gui::mainWindow.isPlaying();
+    if (playing) {
+        stopScanner(false);
+        gui::mainWindow.setPlayState(false);
+    }
+    sourceControls.setSampleRate(rate);
+    if (playing) { gui::mainWindow.setPlayState(true); }
+    showToast("SAMPLE RATE " + sampleRateText(sourceControls.sampleRate()));
+}
+
+void HandheldUI::changePpm(int direction) {
+    if (!direction || !sourceControls.available()) { return; }
+    sourceControls.setPpm(std::clamp(sourceControls.ppm() + direction, -200, 200));
+    showToast(formatText("PPM %+d", sourceControls.ppm()));
+}
+
+void HandheldUI::requestBiasT(bool value) {
+    if (!sourceControls.available()) { return; }
+    if (value && !sourceControls.biasT()) {
+        openScreen(Screen::BiasTConfirm);
+        return;
+    }
+    sourceControls.setBiasT(value);
+    showToast(value ? "BIAS-T ON" : "BIAS-T OFF");
+}
+
+void HandheldUI::fineTune(int count) {
+    if (!count) { return; }
+    stopScanner();
+    double step = std::max(1.0, std::round(tuningStep / 10.0));
+    gui::mainWindow.tuneTo(std::max(0.0, gui::mainWindow.getTunedFrequency() + count * step));
+}
+
+void HandheldUI::zoomSpectrum(float amount) {
+    // Same mapping as the desktop zoom slider: level 1 shows the whole
+    // sample rate, level 0 shows 1 kHz; the span follows level squared.
+    double full = gui::waterfall.getBandwidth();
+    if (!amount || full <= 1000.0) { return; }
+    double fraction = std::clamp((gui::waterfall.getViewBandwidth() - 1000.0) / (full - 1000.0), 0.0, 1.0);
+    double level = std::clamp(std::sqrt(fraction) + amount, 0.05, 1.0);
+    double span = std::min(1000.0 + level * level * (full - 1000.0), full);
+    gui::waterfall.setViewBandwidth(span);
+    gui::mainWindow.setViewBandwidthSlider((float)level);
+    auto vfo = gui::waterfall.vfos.find(gui::waterfall.selectedVFO);
+    if (vfo != gui::waterfall.vfos.end() && vfo->second) { gui::waterfall.setViewOffset(vfo->second->centerOffset); }
+    showToast("SPAN " + widgets::formatBandwidth(gui::waterfall.getViewBandwidth()));
+}
+
 void HandheldUI::changeStep(int direction) {
     if (!direction) { return; }
     tuningStep = nextTuningStep(tuningStep, direction);
@@ -441,7 +586,7 @@ void HandheldUI::applyBand(int index, bool restoreLast) {
     if (radio.available()) {
         radio.setMode(band.mode);
         if (band.deemphasisUs >= 0) { radio.setDeemphasis(band.deemphasisUs); }
-        if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo); }
+        if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo && fmStereo); }
         radio.setBandwidth(band.bandwidthHz);
     }
     tuningStep = band.stepHz;
@@ -482,6 +627,23 @@ void HandheldUI::updateReceiverState(float deltaTime) {
     if (input.pressed(Action::Favorite)) { openScreen(Screen::Memories); }
     if (input.pressed(Action::Confirm)) { openScreen(Screen::Quick); }
     if (input.tapped(Action::Menu)) { openScreen(Screen::Menu); }
+    if (input.pressed(Action::SeekUp)) { startScan(ScanTask::Seek, 1); }
+    if (input.pressed(Action::SeekDown)) { startScan(ScanTask::Seek, -1); }
+
+    // Handheld-only ports: the right stick fine-tunes (X) and zooms (Y, up
+    // zooms in). Both are 0 while it drives the virtual mouse.
+    float fine = input.fineTuneAxis();
+    if (fine != 0.0f) {
+        fineTuneAccumulator += fine * deltaTime * (4.0 + 16.0 * std::abs(fine)) * tuneSensitivity;
+        int wholeSteps = (int)fineTuneAccumulator;
+        if (wholeSteps) {
+            fineTune(wholeSteps);
+            fineTuneAccumulator -= wholeSteps;
+        }
+    }
+    else { fineTuneAccumulator = 0.0; }
+    float zoom = input.zoomAxis();
+    if (zoom != 0.0f) { zoomSpectrum(-zoom * deltaTime * 0.8f); }
 
     // The left stick accelerates through tuning steps without blocking the DSP.
     float axis = input.tuneAxis();
@@ -810,6 +972,7 @@ HandheldUI::Panel HandheldUI::buildPanel() {
         case Screen::Display: return displayPanel();
         case Screen::Settings: return settingsPanel();
         case Screen::ExitConfirm: return exitPanel();
+        case Screen::BiasTConfirm: return biasTPanel();
         default: return Panel();
     }
 }
@@ -832,13 +995,15 @@ HandheldUI::Panel HandheldUI::menuPanel() {
             gui::mainWindow.setPlayState(!gui::mainWindow.isPlaying());
             showToast(gui::mainWindow.isPlaying() ? "RECEIVER STARTED" : "RECEIVER STOPPED");
         } },
-        { "Desktop UI", "SWITCH", {}, [this]() {
+    };
+    if (!handheldOnly) {
+        panel.items.push_back({ "Desktop UI", "SWITCH", {}, [this]() {
             setEnabled(false);
             showToast("DESKTOP UI - HOLD START TO RETURN");
-        } },
-        { "Exit", "", {}, open(Screen::ExitConfirm), true },
-    };
-    panel.hints = panelHints();
+        } });
+    }
+    panel.items.push_back({ "Exit", "", {}, open(Screen::ExitConfirm), true });
+    panel.hints = panelHints(!handheldOnly);
     return panel;
 }
 
@@ -855,9 +1020,15 @@ HandheldUI::Panel HandheldUI::radioPanel(const char* title) {
     panel.items.push_back({ "Filter bandwidth", widgets::formatBandwidth(radio.bandwidth()),
         [this](int direction) { changeBandwidth(direction); }, {} });
     if (radio.available() && radio.mode() == RADIO_IFACE_MODE_WFM) {
-        panel.items.push_back({ "Stereo", onOff(radio.stereo()),
-            [this](int direction) { radio.setStereo(direction > 0); },
-            [this]() { radio.setStereo(!radio.stereo()); } });
+        // The choice also decides what the FM bands apply from now on.
+        auto setStereo = [this](bool value) {
+            radio.setStereo(value);
+            fmStereo = value;
+            saveSetting("handheldFmStereo", fmStereo);
+        };
+        panel.items.push_back({ handheldOnly ? "Stereo (heavy CPU)" : "Stereo", onOff(radio.stereo()),
+            [setStereo](int direction) { setStereo(direction > 0); },
+            [this, setStereo]() { setStereo(!radio.stereo()); } });
         int deemphasis = radio.deemphasis();
         panel.items.push_back({ "De-emphasis", deemphasis ? formatText("%d us", deemphasis) : "OFF",
             [this](int direction) {
@@ -882,7 +1053,7 @@ HandheldUI::Panel HandheldUI::radioPanel(const char* title) {
                 [this](int direction) { changeGain(direction); }, {} });
         }
     }
-    panel.hints = panelHints();
+    panel.hints = panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1048,19 +1219,21 @@ HandheldUI::Panel HandheldUI::sourcePanel() {
             [this, setHfInput]() { setHfInput(!hfDirectSampling); } });
     }
     if (!basicMode && sourceControls.available()) {
-        double rate = sourceControls.sampleRate();
-        std::string rateText = rate >= 1000000.0 ? formatText("%.3f MS/s", rate / 1000000.0) : formatText("%.0f kS/s", rate / 1000.0);
-        panel.items.push_back({ "Sample rate", rateText, [this](int direction) {
-            if (gui::mainWindow.isPlaying()) { showToast("STOP RECEIVER TO CHANGE SAMPLE RATE"); }
-            else { sourceControls.changeSampleRate(direction); }
-        }, {} });
+        // A pending choice is shown until the receiver restarts with it.
+        double rate = pendingSampleRate > 0.0 ? pendingSampleRate : sourceControls.sampleRate();
+        panel.items.push_back({ "Sample rate", sampleRateText(rate), [this](int direction) { changeSampleRate(direction); }, {} });
         panel.items.push_back({ "Tuner AGC", onOff(sourceControls.agc()),
             [this](int direction) { setTunerAgc(direction > 0); },
             [this]() { setTunerAgc(!sourceControls.agc()); } });
         panel.items.push_back({ "RF gain", gainText(sourceControls),
             [this](int direction) { changeGain(direction); }, {} });
+        panel.items.push_back({ "PPM correction", formatText("%+d", sourceControls.ppm()),
+            [this](int direction) { changePpm(direction); }, {} });
+        panel.items.push_back({ "Bias-T (antenna power)", onOff(sourceControls.biasT()),
+            [this](int direction) { requestBiasT(direction > 0); },
+            [this]() { requestBiasT(!sourceControls.biasT()); } });
     }
-    panel.hints = panelHints();
+    panel.hints = panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1075,7 +1248,7 @@ HandheldUI::Panel HandheldUI::audioPanel() {
         { "Mute", available ? onOff(sigpath::sinkManager.getStreamMuted(stream)) : "N/A",
             {}, [this]() { toggleMute(); } },
     };
-    panel.hints = panelHints();
+    panel.hints = panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1094,7 +1267,7 @@ HandheldUI::Panel HandheldUI::displayPanel() {
         toggle("SNR meter", showSMeter, "handheldShowSMeter"),
         toggle("Button hints", showHints, "handheldShowHints"),
     };
-    panel.hints = panelHints();
+    panel.hints = panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1120,6 +1293,13 @@ HandheldUI::Panel HandheldUI::settingsPanel() {
         number("UI scale", formatText("%.0f%%", fontScale * 100.0f), fontScale, 0.05f, 0.75f, 1.5f, "handheldFontScale"),
         number("Stick deadzone", formatText("%.0f%%", deadzone * 100.0f), deadzone, 0.02f, 0.05f, 0.5f, "handheldDeadzone"),
         number("Tune sensitivity", formatText("%.2fx", tuneSensitivity), tuneSensitivity, 0.25f, 0.25f, 4.0f, "handheldTuneSensitivity"),
+    };
+    // Without the desktop frontend there is no mouse to configure.
+    if (handheldOnly) {
+        panel.hints = panelHints(false);
+        return panel;
+    }
+    panel.items.insert(panel.items.end(), {
         toggle("Virtual mouse", mouse.enabled, "handheldVirtualMouse"),
         number("Mouse sensitivity", formatText("%.2fx", mouse.sensitivity), mouse.sensitivity, 0.1f, 0.25f, 3.0f, "handheldMouseSensitivity"),
         number("Mouse deadzone", formatText("%.0f%%", mouse.deadzone * 100.0f), mouse.deadzone, 0.02f, 0.05f, 0.5f, "handheldMouseDeadzone"),
@@ -1130,8 +1310,8 @@ HandheldUI::Panel HandheldUI::settingsPanel() {
             setEnabled(false);
             showToast("DESKTOP UI - HOLD START TO RETURN");
         } },
-    };
-    panel.hints = panelHints();
+    });
+    panel.hints = panelHints(true);
     return panel;
 }
 
@@ -1151,13 +1331,32 @@ HandheldUI::Panel HandheldUI::exitPanel() {
     return panel;
 }
 
+HandheldUI::Panel HandheldUI::biasTPanel() {
+    Panel panel;
+    panel.title = "ENABLE BIAS-T?";
+    panel.note = "Bias-T puts 4.5 V on the antenna input to power an LNA or active antenna. "
+        "It can damage an antenna or filter that shorts DC. Enable it only if your antenna needs power.";
+    panel.items = {
+        { "Keep it off", "CANCEL", {}, [this]() { goBack(); } },
+        { "Power the antenna", "ENABLE", {}, [this]() {
+            sourceControls.setBiasT(true);
+            showToast(sourceControls.biasT() ? "BIAS-T ON" : "BIAS-T NOT AVAILABLE");
+            goBack();
+        } },
+    };
+    panel.hints = { { "A", "SELECT" }, { "B", "CANCEL" } };
+    return panel;
+}
+
 std::vector<widgets::Hint> HandheldUI::mainHints() const {
     // Most important first: at large UI scales the last hints do not fit.
     std::vector<widgets::Hint> hints = { { "START", "MENU" }, { "A", "QUICK" } };
     if (scanner.running()) { hints.push_back({ "B", "STOP" }); }
+    else if (handheldOnly) { hints.push_back({ "R1 R2", "SEEK" }); }
     else { hints.push_back({ "B+UP/DN", "SEEK" }); }
-    hints.insert(hints.end(), { { "Y", "MEMORIES" }, { "X", "FILTER" }, { "L1 L2", "VOLUME" },
-        { "HOLD START", "DESKTOP" } });
+    hints.insert(hints.end(), { { "Y", "MEMORIES" }, { "X", "FILTER" }, { "L1 L2", "VOLUME" } });
+    if (handheldOnly) { hints.insert(hints.end(), { { "R-STICK", "FINE / ZOOM" }, { "HOLD START", "SPECTRUM" } }); }
+    else { hints.push_back({ "HOLD START", "DESKTOP" }); }
     return hints;
 }
 
@@ -1177,6 +1376,7 @@ void HandheldUI::draw() {
     }
     else {
         analogTuneAccumulator = 0.0;
+        fineTuneAccumulator = 0.0;
         Panel panel = buildPanel();
         bool backConsumed = handleScreenKeys();
         if (screen == frameScreen) { handlePanelInput(panel); }
@@ -1212,34 +1412,43 @@ void HandheldUI::draw() {
 void HandheldUI::drawMainView(const widgets::Layout& layout, bool panelOpen, const std::vector<widgets::Hint>& hints) {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     ImVec2 display = layout.display;
+    if (spectrumOnly && !panelOpen) {
+        drawSpectrum(layout, ImVec2(0.0f, 0.0f), display);
+        return;
+    }
     float margin = layout.px(10.0f);
     float gap = layout.px(6.0f);
     float topHeight = layout.topBarHeight();
     float hintsHeight = showHints ? layout.hintsHeight() : 0.0f;
     // With a panel open, the readouts stay centred in the visible area.
     float contentRight = panelOpen ? display.x - layout.panelWidth() - layout.px(20.0f) : display.x;
+    // Compact menus fill the screen; the top bar then carries the frequency
+    // and nothing is drawn underneath (the spectrum costs CPU).
+    bool menuOnly = panelOpen && layout.compact;
 
-    drawTopBar(layout, ImVec2(0.0f, 0.0f), ImVec2(display.x, topHeight));
+    drawTopBar(layout, ImVec2(0.0f, 0.0f), ImVec2(display.x, topHeight), menuOnly);
 
-    float y = topHeight + gap;
-    float frequencyHeight = layout.px(96.0f);
-    widgets::drawFrequency(draw, layout, ImVec2(margin, y), ImVec2(contentRight - margin, y + frequencyHeight),
-        gui::mainWindow.getTunedFrequency());
-    y += frequencyHeight;
+    if (!menuOnly) {
+        float y = topHeight + gap;
+        float frequencyHeight = layout.px(layout.compact ? 80.0f : 96.0f);
+        widgets::drawFrequency(draw, layout, ImVec2(margin, y), ImVec2(contentRight - margin, y + frequencyHeight),
+            gui::mainWindow.getTunedFrequency());
+        y += frequencyHeight;
 
-    float infoHeight = layout.px(40.0f);
-    drawInfoRow(layout, ImVec2(margin, y), ImVec2(contentRight - margin, y + infoHeight));
-    y += infoHeight + gap;
+        float infoHeight = layout.px(40.0f);
+        drawInfoRow(layout, ImVec2(margin, y), ImVec2(contentRight - margin, y + infoHeight));
+        y += infoHeight + gap;
 
-    float bottom = display.y - (showHints ? hintsHeight + gap : margin);
-    drawSpectrum(layout, ImVec2(margin, y), ImVec2(display.x - margin, bottom));
+        float bottom = display.y - (showHints ? hintsHeight + gap : margin);
+        drawSpectrum(layout, ImVec2(margin, y), ImVec2(display.x - margin, bottom));
+    }
 
     if (showHints) {
         widgets::hintsBar(draw, layout, ImVec2(0.0f, display.y - hintsHeight), display, hints);
     }
 }
 
-void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 max) {
+void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 max, bool showFrequency) {
     ImDrawList* draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(min, max, widgets::COLOR_BAR);
     draw->AddLine(ImVec2(min.x, max.y), max, IM_COL32(45, 55, 66, 255), std::max(1.0f, layout.px(1.0f)));
@@ -1282,17 +1491,33 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     float x = min.x + layout.px(12.0f);
     x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, radio.available() ? radio.modeName() : "---",
         widgets::COLOR_ACCENT, IM_COL32(6, 22, 30, 255)) + layout.px(12.0f);
+    if (showFrequency) {
+        // kHz resolution unless the tuning needs Hz.
+        long long hz = std::llround(gui::mainWindow.getTunedFrequency());
+        std::string frequency = hz >= 1000000
+            ? formatText(hz % 1000 ? "%.6f MHz" : "%.3f MHz", hz / 1000000.0)
+            : formatText(hz % 1000 ? "%.3f kHz" : "%.0f kHz", hz / 1000.0);
+        widgets::drawText(draw, text, ImVec2(x, textY), widgets::COLOR_TEXT, frequency, right);
+        x += widgets::textSize(text, frequency).x + layout.px(16.0f);
+    }
     bool playing = gui::mainWindow.isPlaying();
     std::string state = playing ? "RX" : "STOPPED";
-    widgets::drawText(draw, text, ImVec2(x, textY), playing ? widgets::COLOR_GOOD : widgets::COLOR_TEXT_DIM, state);
-    x += widgets::textSize(text, state).x + layout.px(16.0f);
-    if (scanner.running()) {
-        x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, scanStatus(),
+    // On a narrow bar the items that do not fit are left out.
+    if (x + widgets::textSize(text, state).x <= right) {
+        widgets::drawText(draw, text, ImVec2(x, textY), playing ? widgets::COLOR_GOOD : widgets::COLOR_TEXT_DIM, state);
+        x += widgets::textSize(text, state).x + layout.px(16.0f);
+    }
+    std::string status = scanner.running() ? scanStatus() : "";
+    if (!status.empty() && x + widgets::textSize(layout.small, status).x + layout.px(24.0f) <= right) {
+        x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, status,
             widgets::COLOR_WARN, IM_COL32(40, 26, 0, 255)) + layout.px(16.0f);
     }
     std::string source = sigpath::sourceManager.getSelectedSourceName();
-    if (x < right) {
-        widgets::drawText(draw, text, ImVec2(x, textY), widgets::COLOR_TEXT_DIM, source.empty() ? "NO SOURCE" : source, right);
+    if (source.empty()) { source = "NO SOURCE"; }
+    // A compact bar has no room for a clipped name: all of it or nothing.
+    bool fits = layout.compact ? x + widgets::textSize(text, source).x <= right : x < right;
+    if (fits) {
+        widgets::drawText(draw, text, ImVec2(x, textY), widgets::COLOR_TEXT_DIM, source, right);
     }
 }
 
@@ -1363,6 +1588,7 @@ void HandheldUI::drawPanel(const widgets::Layout& layout, const Panel& panel) {
     float width = layout.panelWidth();
     float top = layout.topBarHeight() + layout.px(6.0f);
     float bottom = layout.display.y - (showHints ? layout.hintsHeight() : 0.0f) - layout.px(6.0f);
+    // Right-aligned side panel; a compact panel spans the width anyway.
     ImGui::SetNextWindowPos(ImVec2(layout.display.x - width - layout.px(10.0f), top));
     ImGui::SetNextWindowSize(ImVec2(width, bottom - top));
 
@@ -1389,6 +1615,15 @@ void HandheldUI::drawPanel(const widgets::Layout& layout, const Panel& panel) {
     float lineY = pos.y + layout.title.size + layout.px(8.0f);
     draw->AddLine(ImVec2(pos.x, lineY), ImVec2(pos.x + contentWidth, lineY), IM_COL32(72, 217, 255, 90), std::max(1.0f, layout.px(1.5f)));
     ImGui::SetCursorScreenPos(ImVec2(pos.x, lineY + layout.px(10.0f)));
+
+    if (!panel.note.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(widgets::COLOR_WARN));
+        ImGui::PushTextWrapPos(pos.x + contentWidth - ImGui::GetWindowPos().x);
+        ImGui::TextUnformatted(panel.note.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::SetCursorScreenPos(ImVec2(pos.x, ImGui::GetCursorScreenPos().y + layout.px(12.0f)));
+    }
 
     if (panel.items.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(widgets::COLOR_TEXT_DIM));
@@ -1434,10 +1669,16 @@ void HandheldUI::drawPanel(const widgets::Layout& layout, const Panel& panel) {
 
 void HandheldUI::drawToast(const widgets::Layout& layout) {
     if (toast.empty() || ImGui::GetTime() >= toastUntil) { return; }
-    const widgets::TextStyle& text = layout.body;
+    widgets::TextStyle text = layout.body;
     ImVec2 size = widgets::textSize(text, toast);
     float paddingX = layout.px(24.0f);
     float paddingY = layout.px(12.0f);
+    // Long messages shrink to fit a narrow screen.
+    float room = layout.display.x - layout.px(20.0f) - paddingX * 2.0f;
+    if (size.x > room && size.x > 0.0f) {
+        text.size *= std::max(0.6f, room / size.x);
+        size = widgets::textSize(text, toast);
+    }
     float bottom = layout.display.y - ((enabled && showHints) ? layout.hintsHeight() : 0.0f) - layout.px(24.0f);
     ImVec2 min((layout.display.x - size.x) * 0.5f - paddingX, bottom - size.y - paddingY * 2.0f);
     ImVec2 max(min.x + size.x + paddingX * 2.0f, bottom);

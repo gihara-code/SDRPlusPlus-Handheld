@@ -11,6 +11,8 @@
 #include <stb_image.h>
 #include <stb_image_resize.h>
 #include <gui/gui.h>
+#include <chrono>
+#include <thread>
 
 namespace backend {
     const char* OPENGL_VERSIONS_GLSL[] = {
@@ -48,6 +50,7 @@ namespace backend {
     int _winWidth, _winHeight;
     GLFWwindow* window;
     GLFWmonitor* monitor;
+    int maxFrameRate = 0;
 
     static void glfw_error_callback(int error, const char* description) {
         flog::error("Glfw Error {0}: {1}", error, description);
@@ -69,6 +72,7 @@ namespace backend {
         winHeight = core::configManager.conf["windowSize"]["h"];
         maximized = core::configManager.conf["maximized"];
         fullScreen = core::configManager.conf["fullscreen"];
+        maxFrameRate = core::configManager.conf["maxFrameRate"];
         core::configManager.release();
 
         // Setup window
@@ -236,6 +240,13 @@ namespace backend {
     }
 
     int renderLoop() {
+        // Vsync does not always pace frames (e.g. under Weston's headless
+        // backend), so a configured limit is enforced here.
+        using Clock = std::chrono::steady_clock;
+        Clock::duration framePeriod = maxFrameRate > 0 ? std::chrono::microseconds(1000000 / maxFrameRate) : Clock::duration::zero();
+        Clock::time_point nextFrame = Clock::now();
+        if (maxFrameRate > 0) { flog::info("Frame rate limited to {0} fps", maxFrameRate); }
+
         // Main loop
         while (!glfwWindowShouldClose(window)) {
             glfwPollEvents();
@@ -292,6 +303,14 @@ namespace backend {
             }
 
             render();
+
+            if (maxFrameRate > 0) {
+                nextFrame += framePeriod;
+                Clock::time_point now = Clock::now();
+                // After a stall, start over instead of rushing to catch up.
+                if (nextFrame < now) { nextFrame = now; }
+                else { std::this_thread::sleep_until(nextFrame); }
+            }
         }
 
         return 0;

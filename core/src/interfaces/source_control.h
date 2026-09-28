@@ -18,4 +18,10 @@ enum {
     // RTL-SDR direct sampling (int): 0 off, 1 I branch, 2 Q branch.
     SOURCE_CONTROL_IFACE_GET_DIRECT_SAMPLING,
     SOURCE_CONTROL_IFACE_SET_DIRECT_SAMPLING,
+    // Frequency correction in ppm (int).
+    SOURCE_CONTROL_IFACE_GET_PPM,
+    SOURCE_CONTROL_IFACE_SET_PPM,
+    // Bias-T (bool): powers the antenna input.
+    SOURCE_CONTROL_IFACE_GET_BIAS_T,
+    SOURCE_CONTROL_IFACE_SET_BIAS_T,
 };

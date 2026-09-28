@@ -1,0 +1,33 @@
+# Fallback R35S/R36S mapping, for firmwares where GLFW does not expose the
+# pad. Enable it with GPTK_PROFILE=fallback in sdrpp-r36s/controls.cfg.
+# gptokeyb then sends keys for the same actions. The left stick acts like the
+# D-pad (tune left/right, step up/down); fine tuning and zoom with the right
+# stick need the native gamepad.
+left_analog_up = up
+left_analog_down = down
+left_analog_left = left
+left_analog_right = right
+up = up
+down = down
+left = left
+right = right
+a = enter
+b = esc
+x = x
+y = p
+start = m
+back = f1
+l1 = equals
+l2 = minus
+r1 = f5
+r2 = f6
+l3 = f12
+r3 = f12
+right_analog_up = f10
+right_analog_down = f10
+right_analog_left = f10
+right_analog_right = f10
+deadzone_mode = scaled_radial
+deadzone = 2000
+deadzone_scale = 6
+deadzone_delay = 16

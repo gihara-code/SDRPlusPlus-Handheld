@@ -193,7 +193,12 @@ public:
         config.acquire();
         if (!config.conf["devices"].contains(selectedDevName)) {
             created = true;
-            config.conf["devices"][selectedDevName]["sampleRate"] = 2400000.0;
+            // A port can lower the rate for new dongles on a slow CPU.
+            double defaultRate = 2400000.0;
+            if (config.conf.contains("defaultSampleRate") && config.conf["defaultSampleRate"].is_number()) {
+                defaultRate = config.conf["defaultSampleRate"];
+            }
+            config.conf["devices"][selectedDevName]["sampleRate"] = defaultRate;
             config.conf["devices"][selectedDevName]["directSampling"] = directSamplingMode;
             config.conf["devices"][selectedDevName]["ppm"] = 0;
             config.conf["devices"][selectedDevName]["biasT"] = biasT;
@@ -303,6 +308,30 @@ private:
         else if (code == SOURCE_CONTROL_IFACE_SET_DIRECT_SAMPLING && in) {
             self->directSamplingMode = std::clamp(*(int*)in, 0, 2);
             self->applyDirectSampling();
+        }
+        else if (code == SOURCE_CONTROL_IFACE_GET_PPM && out) {
+            *(int*)out = self->ppm;
+        }
+        else if (code == SOURCE_CONTROL_IFACE_SET_PPM && in) {
+            self->ppm = std::clamp<int>(*(int*)in, -1000000, 1000000);
+            if (self->running) { rtlsdr_set_freq_correction(self->openDev, self->ppm); }
+            if (!self->selectedDevName.empty()) {
+                config.acquire();
+                config.conf["devices"][self->selectedDevName]["ppm"] = self->ppm;
+                config.release(true);
+            }
+        }
+        else if (code == SOURCE_CONTROL_IFACE_GET_BIAS_T && out) {
+            *(bool*)out = self->biasT;
+        }
+        else if (code == SOURCE_CONTROL_IFACE_SET_BIAS_T && in) {
+            self->biasT = *(bool*)in;
+            if (self->running) { rtlsdr_set_bias_tee(self->openDev, self->biasT); }
+            if (!self->selectedDevName.empty()) {
+                config.acquire();
+                config.conf["devices"][self->selectedDevName]["biasT"] = self->biasT;
+                config.release(true);
+            }
         }
         else if (code == SOURCE_CONTROL_IFACE_SET_SAMPLE_RATE && in && !self->running) {
             double requested = *(double*)in;

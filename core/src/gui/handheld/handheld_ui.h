@@ -39,6 +39,7 @@ private:
         Display,
         Settings,
         ExitConfirm,
+        BiasTConfirm,
         Count
     };
 
@@ -56,11 +57,16 @@ private:
         std::vector<MenuItem> items;
         std::vector<handheld::widgets::Hint> hints;
         std::string emptyText;
+        // Shown under the title, e.g. a warning on a confirmation panel.
+        std::string note;
     };
 
     void loadSettings();
     // Loads SDL gamepad mappings into GLFW and logs every joystick found.
     void setupGamepad();
+    // Logs the display size and layout whenever it changes, and the frame
+    // rate and CPU load once a minute, for reports from real devices.
+    void logDisplayAndLoad();
     template <typename T>
     void saveSetting(const char* name, T value);
 
@@ -80,6 +86,17 @@ private:
     std::string bandName() const;
     void setTunerAgc(bool value);
     void changeGain(int direction);
+    // The dongle only changes rate while stopped: the choice waits until the
+    // D-pad is released, then the receiver restarts once.
+    void changeSampleRate(int direction);
+    void applyPendingSampleRate();
+    void changePpm(int direction);
+    // Turning bias-T on asks for confirmation first.
+    void requestBiasT(bool value);
+    // Handheld-only ports: right stick X in fractions of the tuning step,
+    // right stick Y zooms the spectrum around the tuned channel.
+    void fineTune(int count);
+    void zoomSpectrum(float amount);
     void changeVolume(int direction);
     void toggleMute();
     void showToast(const std::string& message);
@@ -124,11 +141,13 @@ private:
     Panel displayPanel();
     Panel settingsPanel();
     Panel exitPanel();
+    Panel biasTPanel();
     std::vector<handheld::widgets::Hint> mainHints() const;
 
     // Drawing.
     void drawMainView(const handheld::widgets::Layout& layout, bool panelOpen, const std::vector<handheld::widgets::Hint>& hints);
-    void drawTopBar(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
+    // showFrequency: compact menus hide the large readout.
+    void drawTopBar(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max, bool showFrequency);
     void drawInfoRow(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
     void drawSpectrum(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
     void drawPanel(const handheld::widgets::Layout& layout, const Panel& panel);
@@ -144,6 +163,10 @@ private:
     std::array<Screen, (size_t)Screen::Count> backTargets{};
     bool scrollToSelection = true;
     bool enabled = false;
+    // No desktop frontend and no virtual mouse (see handheldOnly in core.cpp).
+    bool handheldOnly = false;
+    // Handheld-only ports: HOLD START shows the spectrum alone, full screen.
+    bool spectrumOnly = false;
     bool basicMode = true;
     bool showSpectrum = true;
     bool showWaterfall = true;
@@ -164,9 +187,18 @@ private:
     int bandIndex = -1;
     // Generic RTL-SDR dongles need direct sampling (Q) for HF bands.
     bool hfDirectSampling = false;
+    // Stereo on FM bands (off on slow handhelds, see core.cpp).
+    bool fmStereo = true;
     // Choice shown for each group row of the Bands menu.
     std::map<std::string, int> bandGroupChoice;
     double analogTuneAccumulator = 0.0;
+    double fineTuneAccumulator = 0.0;
+    double pendingSampleRate = 0.0;
+    double pendingSampleRateAt = 0.0;
+    ImVec2 loggedDisplay = ImVec2(0.0f, 0.0f);
+    double loadWindowStart = -1.0;
+    double loadWindowCpu = 0.0;
+    int loadWindowFrames = 0;
     int loggedGamepadState = -1;
     bool gamepadHintShown = false;
 

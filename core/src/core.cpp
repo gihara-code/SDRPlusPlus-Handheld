@@ -131,10 +131,16 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["max"] = 0.0;
     defConfig["maximized"] = false;
     defConfig["fullscreen"] = false;
+    // 0 leaves the frame rate to vsync. Slow handhelds cap it to leave CPU
+    // time for the DSP.
+    defConfig["maxFrameRate"] = 0;
 
     // Gamepad-first interface.  These keys live in the main config so the
     // handheld and desktop frontends always control the same SDR state.
     defConfig["handheldUI"] = false;
+    // Ports without the desktop frontend: always handheld, no virtual mouse,
+    // and the right stick, R1 and R2 get receiver functions.
+    defConfig["handheldOnly"] = false;
     defConfig["handheldBasicMode"] = true;
     defConfig["handheldFontScale"] = 1.0f;
     defConfig["handheldDeadzone"] = 0.18f;
@@ -153,6 +159,9 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldBand"] = "FM";
     defConfig["handheldBandFrequencies"] = json::object();
     defConfig["handheldHfDirectSampling"] = false;
+    // FM bands apply stereo only when this is on. The RK3326 (R35S) cannot
+    // decode stereo in real time; toggling Stereo in the Radio menu saves it.
+    defConfig["handheldFmStereo"] = true;
     defConfig["handheldBandInitialized"] = false;
     defConfig["handheldScanMuted"] = false;
     defConfig["handheldScannerStart"] = 88000000.0;

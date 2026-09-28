@@ -9,7 +9,11 @@
 #include <RtAudio.h>
 #include <config.h>
 #include <core.h>
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <thread>
+#include "jitter_fifo.h"
 
 #define CONCAT(a, b) ((std::string(a) + b).c_str())
 
@@ -205,6 +209,16 @@ private:
                 flog::warn("Ignoring invalid SDRPP_AUDIO_BUFFER_MS value: {0}", bufferMsText);
             }
         }
+        // With a non-blocking callback, a FIFO of this many ms absorbs the
+        // DSP's jitter (SDRPP_AUDIO_FIFO_MS, default 150).
+        unsigned long fifoMs = 150;
+        const char* fifoMsText = std::getenv("SDRPP_AUDIO_FIFO_MS");
+        if (nonBlockingAudio && fifoMsText && fifoMsText[0]) {
+            char* end = NULL;
+            unsigned long value = std::strtoul(fifoMsText, &end, 10);
+            if (end != fifoMsText && *end == '\0' && value >= 20 && value <= 1000) { fifoMs = value; }
+            else { flog::warn("Ignoring invalid SDRPP_AUDIO_FIFO_MS value: {0}", fifoMsText); }
+        }
 
         try {
 #if defined(RTAUDIO_VERSION_MAJOR) && RTAUDIO_VERSION_MAJOR >= 6
@@ -215,9 +229,15 @@ private:
 #else
             audio.openStream(&parameters, NULL, RTAUDIO_FLOAT32, sampleRate, &bufferFrames, &callback, this, &opts);
 #endif
-            stereoPacker.setSampleCount(bufferFrames);
             if (nonBlockingAudio) {
-                flog::info("Audio buffer: {0} frames, {1} periods; non-blocking callback", bufferFrames, opts.numberOfBuffers);
+                // Small blocks keep the FIFO topped up evenly.
+                stereoPacker.setSampleCount(std::max(1u, sampleRate / 100));
+                size_t target = (size_t)sampleRate * fifoMs / 1000;
+                fifo.configure(target, target * 3 + bufferFrames);
+                flog::info("Audio buffer: {0} frames, {1} periods; non-blocking callback, {2} ms FIFO", bufferFrames, opts.numberOfBuffers, (int)fifoMs);
+            }
+            else {
+                stereoPacker.setSampleCount(bufferFrames);
             }
 #if defined(RTAUDIO_VERSION_MAJOR) && RTAUDIO_VERSION_MAJOR >= 6
             if (audio.startStream() != RTAUDIO_NO_ERROR) {
@@ -228,6 +248,8 @@ private:
 #else
             audio.startStream();
 #endif
+            // Started only once nothing can fail, so doStop() always joins it.
+            if (nonBlockingAudio) { fifoWorker = std::thread(&AudioSink::fifoWorkerLoop, this); }
             stereoPacker.start();
         }
         catch (const std::exception& e) {
@@ -246,6 +268,7 @@ private:
         stereoPacker.stop();
         monoPacker.out.stopReader();
         stereoPacker.out.stopReader();
+        if (fifoWorker.joinable()) { fifoWorker.join(); }
         audio.stopStream();
         audio.closeStream();
         monoPacker.out.clearReadStop();
@@ -258,12 +281,8 @@ private:
             // ALSA invokes this on its real-time thread.  Waiting for the DSP
             // here causes an xrun cascade when a block arrives late.  Keep the
             // device clock moving and substitute silence for only that block.
-            memset(outputBuffer, 0, nBufferFrames * sizeof(dsp::stereo_t));
-            int count = _this->stereoPacker.out.tryRead();
-            if (count <= 0) { return 0; }
-            unsigned int copyFrames = (count < (int)nBufferFrames) ? (unsigned int)count : nBufferFrames;
-            memcpy(outputBuffer, _this->stereoPacker.out.readBuf, copyFrames * sizeof(dsp::stereo_t));
-            _this->stereoPacker.out.flush();
+            // The FIFO holds enough to cover a late block.
+            _this->fifo.pop((dsp::stereo_t*)outputBuffer, nBufferFrames);
             return 0;
         }
 
@@ -283,7 +302,35 @@ private:
         return 0;
     }
 
+    // Moves DSP blocks into the FIFO; ends when the packer's reader stops.
+    void fifoWorkerLoop() {
+        fifo.clear();
+        auto lastReport = std::chrono::steady_clock::now();
+        JitterFifo<dsp::stereo_t>::Stats reported;
+        while (true) {
+            int count = stereoPacker.out.read();
+            if (count < 0) { break; }
+            fifo.push(stereoPacker.out.readBuf, count);
+            stereoPacker.out.flush();
+
+            // Dropouts are counted in the callback and reported here, off
+            // the real-time thread, at most once a minute.
+            auto now = std::chrono::steady_clock::now();
+            if (now - lastReport < std::chrono::seconds(60)) { continue; }
+            lastReport = now;
+            JitterFifo<dsp::stereo_t>::Stats stats = fifo.stats();
+            if (stats.underruns != reported.underruns || stats.overflows != reported.overflows) {
+                flog::warn("Audio FIFO: {0} underruns, {1} overflows in the last minute, {2} ms queued",
+                    (int)(stats.underruns - reported.underruns), (int)(stats.overflows - reported.overflows),
+                    (int)(stats.fill * 1000 / std::max(1u, sampleRate)));
+            }
+            reported = stats;
+        }
+    }
+
     SinkManager::Stream* _stream;
+    JitterFifo<dsp::stereo_t> fifo;
+    std::thread fifoWorker;
     dsp::convert::StereoToMono s2m;
     dsp::buffer::Packer<float> monoPacker;
     dsp::buffer::Packer<dsp::stereo_t> stereoPacker;

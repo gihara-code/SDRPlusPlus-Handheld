@@ -144,7 +144,9 @@ O menu Radio traz banda (abre o menu Bands), demodulação, passo, filtro e,
 em WFM, estéreo e de-ênfase. Na tela principal, X percorre os filtros do modo
 em ciclo.
 Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
-Advanced libera squelch, AGC, ganho RF e sample rate do RTL-SDR.
+Advanced libera squelch, AGC, ganho RF, sample rate (o receptor reinicia
+sozinho após a escolha), correção PPM e bias-T do RTL-SDR. Ligar o bias-T pede
+confirmação, porque ele coloca 4,5 V na entrada da antena.
 
 A entrada alterna automaticamente entre três modos. O direcional e os botões
 de navegação restauram o foco lógico de gamepad; o analógico direito ativa o
@@ -208,9 +210,9 @@ automática do driver DVB quando possível. O driver anterior, librtlsdr 0.6.0,
 funcionava com dongles genéricos, mas não com o V4 testado.
 
 O launcher configura períodos de áudio de 50 ms e quatro buffers. O callback
-não bloqueia a thread ALSA se um bloco do DSP atrasar; nesse caso entrega
-silêncio apenas naquele bloco, evitando uma cascata de underruns. Isso
-acrescenta alguma latência, mas não altera a recepção. Para testar outro valor, defina
+não bloqueia a thread ALSA: ele toca de uma fila de 150 ms que o DSP
+alimenta, e só entrega silêncio se a fila secar, evitando uma cascata de
+underruns. Isso acrescenta alguma latência, mas não altera a recepção. Para testar outro valor, defina
 `SDRPP_AUDIO_BUFFER_MS` antes de iniciar; são aceitos valores de 10 a 250 ms.
 Se ainda houver cortes, reduza a taxa do RTL-SDR para 1,024 ou 1,536 MS/s e a
 FFT para 4096 pontos.
@@ -309,6 +311,22 @@ da imagem local original. O build registra o ID efetivamente usado.
   banda para Memories; limiar relativo ao ruído, grade de canais da banda,
   áudio mudo em movimento; testes unitários com receptor simulado
   (`test_scanner.cpp`). A banda salva é aplicada na primeira execução.
+
+### 0.7 (em desenvolvimento, código compartilhado com o R35S/R36S)
+
+- O porte R35S/R36S (`ports/r36s/`) usa este mesmo executável; veja o README
+  dele. O X55 continua com interface desktop e mouse virtual.
+- Source (Advanced): correção PPM e bias-T com confirmação; trocar o sample
+  rate reinicia o receptor sozinho em vez de pedir para pará-lo.
+- `log.txt` registra a resolução e o layout da interface e, a cada minuto,
+  quadros por segundo e uso de CPU (`Handheld load`).
+- O código-fonte empacotado não inclui mais `backups/` nem pastas `build-*`.
+- Menu Radio → Stereo passa a valer também ao aplicar a banda FM
+  (`handheldFmStereo`); antes a banda sempre religava o estéreo.
+- Fila de áudio de 150 ms (`SDRPP_AUDIO_FIFO_MS`) entre o processamento e o
+  callback não bloqueante: um bloco atrasado deixa de virar silêncio.
+- Se o GLFW não listar o controle, o SDR++ o lê direto de `/dev/input` com o
+  mapeamento do PortMaster e registra os dispositivos no log.
 
 SDR++ é GPL-3.0; veja `licenses/` no pacote e `license` no código-fonte.
 

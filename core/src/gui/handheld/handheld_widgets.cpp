@@ -33,13 +33,19 @@ TextStyle scaled(TextStyle style, float factor) {
 }
 
 float Layout::panelWidth() const {
+    if (compact) { return display.x - px(20.0f); }
     return std::clamp(px(540.0f), display.x * 0.38f, display.x * 0.62f);
 }
 
 Layout makeLayout(float userScale) {
     Layout layout;
     layout.display = ImGui::GetIO().DisplaySize;
-    float displayScale = std::max(0.5f, layout.display.y / 720.0f);
+    // Below this width a side panel would hide most of the spectrum.
+    constexpr float COMPACT_WIDTH = 960.0f;
+    layout.compact = layout.display.x > 0.0f && layout.display.x < COMPACT_WIDTH;
+    float displayScale = layout.compact
+        ? std::max(0.5f, std::min(layout.display.y / 600.0f, layout.display.x / 800.0f))
+        : std::max(0.5f, layout.display.y / 720.0f);
     layout.scale = displayScale * userScale;
     layout.small = pickFont(style::handheldFont, style::handheldFontLarge, layout.px(24.0f));
     layout.body = pickFont(style::handheldFont, style::handheldFontLarge, layout.px(26.0f));

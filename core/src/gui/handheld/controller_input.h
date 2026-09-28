@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <string>
+#include "evdev_gamepad.h"
 #include "gamepad_mappings.h"
 #include "virtual_mouse.h"
 
@@ -21,6 +23,9 @@ enum class Action {
     StepUp,
     VolumeDown,
     VolumeUp,
+    // Handheld-only ports: R1 / R2 (the X55 uses them as mouse buttons).
+    SeekUp,
+    SeekDown,
     Count
 };
 
@@ -43,11 +48,24 @@ public:
     void deactivateVirtualMouse() { virtualMouse.deactivate(); }
 
     float tuneAxis() const { return leftX; }
+    // Handheld-only ports: right stick X fine-tunes, Y zooms the spectrum.
+    // Always 0 while the right stick drives the virtual mouse.
+    float fineTuneAxis() const { return handheldOnly ? rightXFiltered : 0.0f; }
+    float zoomAxis() const { return handheldOnly ? rightYFiltered : 0.0f; }
+    // Without the desktop frontend there is nothing to point at: R1/R2 and
+    // the right stick become receiver controls and the virtual mouse is off.
+    void setHandheldOnly(bool value) { handheldOnly = value; }
     // For a joystick GLFW has no usable mapping for: SDR++ applies this SDL
     // mapping to its raw axes and buttons instead.
     void setFallbackMapping(int joystick, const GamepadMapping& mapping) {
         fallbackJoystick = joystick;
         fallbackMapping = mapping;
+    }
+    // For a pad GLFW does not list at all: read /dev/input/eventN directly
+    // and apply this SDL mapping. False if the device cannot be opened.
+    bool setEvdevGamepad(const std::string& path, const GamepadMapping& mapping) {
+        evdevMapping = mapping;
+        return evdev.open(path);
     }
 
     static constexpr float LONG_PRESS_SECONDS = 1.0f;
@@ -72,11 +90,16 @@ private:
     float leftY = 0.0f;
     float rightX = 0.0f;
     float rightY = 0.0f;
+    float rightXFiltered = 0.0f;
+    float rightYFiltered = 0.0f;
+    bool handheldOnly = false;
     bool leftTriggerDown = false;
     bool rightTriggerDown = false;
     VirtualMouse virtualMouse;
     int fallbackJoystick = -1;
     GamepadMapping fallbackMapping;
+    EvdevGamepad evdev;
+    GamepadMapping evdevMapping;
 };
 
 }

@@ -14,10 +14,17 @@ public:
     float gainDb() const;
     void changeGain(int direction) const;
     double sampleRate() const;
-    void changeSampleRate(int direction) const;
+    // The supported rate next to `from` (nearest supported one first).
+    double nextSampleRate(double from, int direction) const;
+    // Only while the receiver is stopped.
+    void setSampleRate(double rate) const;
     // RTL-SDR direct sampling: 0 off, 1 I branch, 2 Q branch.
     int directSampling() const;
     void setDirectSampling(int mode) const;
+    int ppm() const;
+    void setPpm(int value) const;
+    bool biasT() const;
+    void setBiasT(bool enabled) const;
 
 private:
     std::string interfaceName;

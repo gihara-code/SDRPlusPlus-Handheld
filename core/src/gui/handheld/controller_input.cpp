@@ -57,7 +57,7 @@ void ControllerInput::set(Action action, bool isDown, float deltaTime) {
 
 void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouseConfig& mouseConfig, bool focusNavigation) {
     std::array<bool, static_cast<size_t>(Action::Count)> values{};
-    leftX = leftY = rightX = rightY = 0.0f;
+    leftX = leftY = rightX = rightY = rightXFiltered = rightYFiltered = 0.0f;
     gamepadConnected = false;
     bool leftClick = false;
     bool rightClick = false;
@@ -85,6 +85,13 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
             gamepadConnected = true;
         }
     }
+    if (!gamepadConnected && evdev.isOpen() && evdev.poll()) {
+        GamepadState state = applyMapping(evdevMapping, evdev.axes().data(), (int)evdev.axes().size(),
+            evdev.buttons().data(), (int)evdev.buttons().size(), evdev.hats().data(), (int)evdev.hats().size());
+        std::copy(state.buttons.begin(), state.buttons.end(), pad.buttons);
+        std::copy(state.axes.begin(), state.axes.end(), pad.axes);
+        gamepadConnected = true;
+    }
 
     if (gamepadConnected) {
         auto button = [&](int id) { return pad.buttons[id] == GLFW_PRESS; };
@@ -101,14 +108,22 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         values[(size_t)Action::VolumeUp] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
         leftTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], leftTriggerDown);
         values[(size_t)Action::VolumeDown] = leftTriggerDown;
-        // Mouse buttons sit under the right index finger, next to the right stick.
         rightTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], rightTriggerDown);
-        leftClick = rightTriggerDown;
-        rightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+        if (handheldOnly) {
+            values[(size_t)Action::SeekUp] = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+            values[(size_t)Action::SeekDown] = rightTriggerDown;
+        }
+        else {
+            // Mouse buttons sit under the right index finger, next to the right stick.
+            leftClick = rightTriggerDown;
+            rightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+        }
         leftX = filterAxis(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], deadzone);
         leftY = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
         rightX = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
         rightY = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+        rightXFiltered = filterAxis(rightX, deadzone);
+        rightYFiltered = filterAxis(rightY, deadzone);
     }
     else {
         leftTriggerDown = false;
@@ -135,6 +150,9 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
     values[(size_t)Action::StepUp] |= ImGui::IsKeyDown(ImGuiKey_PageUp);
     values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
     values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
+    // gptokeyb mirrors R1/R2 of handheld-only ports as F5/F6.
+    values[(size_t)Action::SeekUp] |= ImGui::IsKeyDown(ImGuiKey_F5);
+    values[(size_t)Action::SeekDown] |= ImGui::IsKeyDown(ImGuiKey_F6);
 
     // Volume and mute are not navigation: they must not hide the cursor.
     bool navigationActivity = focusNavigation && (values[(size_t)Action::Up] || values[(size_t)Action::Down] ||
@@ -142,9 +160,12 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         values[(size_t)Action::Confirm] || values[(size_t)Action::Back] ||
         values[(size_t)Action::Alt] || values[(size_t)Action::Favorite] ||
         values[(size_t)Action::Menu] || values[(size_t)Action::StepDown] ||
-        values[(size_t)Action::StepUp]);
+        values[(size_t)Action::StepUp] || values[(size_t)Action::SeekUp] ||
+        values[(size_t)Action::SeekDown]);
+    VirtualMouseConfig effectiveMouse = mouseConfig;
+    if (handheldOnly) { effectiveMouse.enabled = false; }
     virtualMouse.update(deltaTime, rightX, rightY, leftY, leftClick, rightClick,
-        navigationActivity, mouseConfig);
+        navigationActivity, effectiveMouse);
 
     for (size_t i = 0; i < values.size(); ++i) {
         set(static_cast<Action>(i), values[i], deltaTime);

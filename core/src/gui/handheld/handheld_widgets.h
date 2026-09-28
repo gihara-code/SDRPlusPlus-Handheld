@@ -25,8 +25,12 @@ struct TextStyle {
 
 // Every measurement of the handheld frontend derives from a single scale:
 // 1.0 at 1280x720 with the UI scale setting at 100%.
+// Narrow displays (under 960 px, e.g. 640x480) use the compact layout: the
+// scale follows an 800x600 reference, so text stays legible on a small
+// screen, and menus fill the screen instead of a side panel.
 struct Layout {
     float scale = 1.0f;
+    bool compact = false;
     ImVec2 display;
     TextStyle small;     // 24 px, the minimum text size
     TextStyle body;      // 26 px

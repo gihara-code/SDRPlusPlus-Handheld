@@ -1,0 +1,35 @@
+# Default R35S/R36S mapping. SDR++ reads the pad natively through GLFW
+# (sticks, R1/R2 seek, everything). gptokeyb only mirrors buttons as keys
+# with the same meaning, so a button that a firmware hides from GLFW still
+# works without producing a second, different action. It also provides the
+# PortMaster exit hotkey.
+#
+# R1/R2 are seek up/down (F5/F6 in SDR++). The sticks and L3/R3 must not
+# become arrows here: that would tune twice. They are bound to F9, F10 and
+# F12, which SDR++ ignores, so gptokeyb's defaults do not apply. There is no
+# mouse on this port. For firmwares where GLFW does not see the pad, use
+# sdrpp-fallback.gptk (see README, controls.cfg).
+up = up
+down = down
+left = left
+right = right
+a = enter
+b = esc
+x = x
+y = p
+start = m
+back = f1
+l1 = equals
+l2 = minus
+r1 = f5
+r2 = f6
+l3 = f12
+r3 = f12
+left_analog_up = f9
+left_analog_down = f9
+left_analog_left = f9
+left_analog_right = f9
+right_analog_up = f10
+right_analog_down = f10
+right_analog_left = f10
+right_analog_right = f10

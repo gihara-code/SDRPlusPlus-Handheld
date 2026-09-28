@@ -52,19 +52,20 @@ double SourceControls::sampleRate() const {
     return value;
 }
 
-void SourceControls::changeSampleRate(int direction) const {
-    if (!available() || !direction) { return; }
+double SourceControls::nextSampleRate(double from, int direction) const {
+    if (!available()) { return from; }
     std::vector<double> rates;
     core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_SAMPLE_RATES, nullptr, &rates);
-    if (rates.empty()) { return; }
-    double current = sampleRate();
+    if (rates.empty()) { return from; }
     int nearest = 0;
     for (int i = 1; i < (int)rates.size(); ++i) {
-        if (std::abs(rates[i] - current) < std::abs(rates[nearest] - current)) { nearest = i; }
+        if (std::abs(rates[i] - from) < std::abs(rates[nearest] - from)) { nearest = i; }
     }
-    nearest = std::clamp(nearest + direction, 0, (int)rates.size() - 1);
-    double next = rates[nearest];
-    core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_SAMPLE_RATE, &next, nullptr);
+    return rates[std::clamp(nearest + direction, 0, (int)rates.size() - 1)];
+}
+
+void SourceControls::setSampleRate(double rate) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_SAMPLE_RATE, &rate, nullptr); }
 }
 
 int SourceControls::directSampling() const {
@@ -75,6 +76,26 @@ int SourceControls::directSampling() const {
 
 void SourceControls::setDirectSampling(int mode) const {
     if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_DIRECT_SAMPLING, &mode, nullptr); }
+}
+
+int SourceControls::ppm() const {
+    int value = 0;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_PPM, nullptr, &value); }
+    return value;
+}
+
+void SourceControls::setPpm(int value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_PPM, &value, nullptr); }
+}
+
+bool SourceControls::biasT() const {
+    bool value = false;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_BIAS_T, nullptr, &value); }
+    return value;
+}
+
+void SourceControls::setBiasT(bool value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_BIAS_T, &value, nullptr); }
 }
 
 }

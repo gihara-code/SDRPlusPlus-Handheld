@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 # Layout check: renders every handheld screen of the packaged ARM64 binary at
-# 1280x720 with Xvfb/llvmpipe, at 100% and 150% UI scale, in advanced menu
-# mode (every row present). Invoked inside the ARM64 builder after packaging.
+# the port's screen size (X55 1280x720 at 100% and 150% UI scale; R35S/R36S
+# 640x480 at 100% and 125%) with Xvfb/llvmpipe, in advanced menu mode (every
+# row present). Invoked inside the ARM64 builder after packaging.
 set -euo pipefail
-PORT=/out/package/sdrpp-x55
+PORT=/out/package/sdrpp-${SDRPP_PORT:-x55}
 OUT=/out/screenshots
+RESOLUTION="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["windowSize"]; print("%dx%d" % (s["w"], s["h"]))' "$PORT/config.default.json")"
 SCREENS=(main quick menu bands radio memories scanner source audio display settings exit)
 SCALES=(1.0 1.5)
 PERCENT=(100 150)
+if grep -q '"handheldOnly": *true' "$PORT/config.default.json"; then
+    SCREENS+=(biast spectrum)
+    SCALES=(1.0 1.25)
+    PERCENT=(100 125)
+fi
 
 command -v import >/dev/null || { echo 'FAIL: ImageMagick import is required'; exit 1; }
 rm -rf "$OUT"
@@ -28,7 +35,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-Xvfb :98 -screen 0 1280x720x24 -nolisten tcp > "$OUT/xvfb.log" 2>&1 &
+Xvfb :98 -screen 0 "${RESOLUTION}x24" -nolisten tcp > "$OUT/xvfb.log" 2>&1 &
 XVFB_PID=$!
 sleep 2
 kill -0 "$XVFB_PID"
