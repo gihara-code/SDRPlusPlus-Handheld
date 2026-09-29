@@ -1,15 +1,18 @@
-# SDR++ R35S/R36S — Handheld UI experimental 0.7
+# SDR++ R35S / R36S test profile — Handheld UI experimental 0.8
 
-Porte do SDR++ 1.1.0 para R35S e R36S (RK3326, ARM64, tela 640×480), ROCKNIX
-e PortMaster. Usa o mesmo executável do porte X55 (`ports/x55/`), com
-configuração própria para uma tela menor e um processador mais lento. Base:
-commit `052167962dbf9adc2a02825f2f428e7613255d50`.
+Perfil do porte SDR++ 1.1.0 para aparelhos RK3326 ARM64 com tela compacta,
+ROCKNIX e PortMaster. Foi testado fisicamente no R35S. **O R36S não foi
+testado e aparece aqui apenas como teste solicitado**; clones podem ter
+telas, controles e device trees diferentes. Usa o mesmo executável do porte
+X55 (`ports/x55/`), com configuração própria para uma tela menor e um
+processador mais lento. Base: commit
+`052167962dbf9adc2a02825f2f428e7613255d50`.
 
 Inclui RTL-SDR USB, Radio (AM/FM/SSB etc.), saída de áudio RtAudio/ALSA,
 bandas, memórias, scanner e a interface Handheld para uso só com os controles.
-Nesta versão **não há interface desktop nem mouse virtual**: o analógico
-direito, R1 e R2 ganham funções do receptor. O launcher usa o runtime
-Westonpack do PortMaster.
+Nesta versão **não há interface desktop**. R3 alterna o mouse virtual; fora
+dele, o analógico direito controla sintonia fina e zoom, e R1/R2 fazem seek.
+O launcher usa o runtime Westonpack do PortMaster.
 
 ## Instalar no cartão
 
@@ -40,26 +43,41 @@ Handheld display: 640x480, framebuffer scale 1.00, compact layout, scale 0.80
 
 | Controle | Ação |
 |---|---|
-| Direcional esquerda/direita | Sintonizar ou alterar valor |
-| Direcional cima/baixo | Passo maior/menor na tela principal; navegar nos menus |
-| Analógico esquerdo X | Sintonização contínua com aceleração |
-| Analógico direito X | Sintonia fina, em décimos do passo |
-| Analógico direito Y | Zoom do espectro (para cima aproxima) em torno da frequência |
+| ◀ ▶ | Sintonizar (segurando, repete); nos menus, mudar o valor |
+| ▲ ▼ | Passo maior/menor na tela principal; navegar nos menus |
+| L1 / L2 | Memória anterior / próxima, na lista escolhida em Memories |
 | R1 / R2 | Seek: próxima estação acima / abaixo |
-| A | Abrir/confirmar; na tela principal, menu rápido de rádio |
+| Select | Mute (ao soltar) |
+| Select + ▲ / ▼ | Zoom do espectro: aproxima / afasta (segurando, continua) |
+| A | Menu rápido de rádio; nos menus, confirmar |
 | B | Voltar; na tela principal, parar o scanner |
-| B + direcional cima/baixo | Seek (atalho alternativo) |
+| B + ▲ / ▼ | Seek (atalho alternativo) |
 | X | Próxima largura de filtro; no painel Scanner: salvar a frequência |
 | Y | Abrir Memories; em Memories, salvar a estação atual |
-| L1 / L2 | Aumentar/diminuir volume |
-| Select | Mute |
-| Start | Menu principal |
-| Segurar Start 1 s | Espectro e waterfall em tela cheia, sem textos; de novo para voltar |
+| Start | Menu principal; segurar 1 s: espectro em tela cheia (de novo para voltar) |
+| Volume | Botões de volume do aparelho (o do SDR++ fica em Menu → Audio) |
 | Atalho de saída do PortMaster | Encerrar (normalmente Select + Start) |
 
+Os analógicos são atalhos: tudo o que fazem também existe nos botões acima.
+
+| Analógico | Ação |
+|---|---|
+| Esquerdo ◀ ▶ | Sintonia contínua com aceleração |
+| Esquerdo ▲ ▼ | Rolar listas nos menus |
+| Direito ◀ ▶ | Sintonia fina, em décimos do passo |
+| Direito ▲ ▼ | Zoom contínuo do espectro |
+| R3 (clique do direito) | Liga/desliga o mouse virtual |
+
+**Mouse virtual:** R3 liga o cursor (indicador `MOUSE` na barra superior).
+O analógico direito move o cursor, A clica e segurar A arrasta: clicar no
+waterfall sintoniza aquele ponto; nos menus, escolhe a linha. R3 de novo, B,
+o direcional ou 5 s sem uso desligam o mouse. R1/R2 continuam fazendo seek.
+As dicas dos analógicos e as opções Stick deadzone e Tune sensitivity só
+aparecem quando o controle tem analógicos.
+
 O SDR++ lê o controle diretamente. O `sdrpp.gptk` padrão só espelha os
-botões como teclas de mesmo significado (R1/R2 viram F5/F6) e fornece o
-atalho de saída. O launcher copia o mapeamento SDL que o PortMaster gerou
+botões como teclas de mesmo significado (L1/L2 = F7/F8, R1/R2 = F5/F6,
+R3 = F12) e fornece o atalho de saída. O launcher copia o mapeamento SDL que o PortMaster gerou
 para `conf/gamecontrollerdb.txt`. No R35S o GLFW não lista o controle
 (`r33s_joypad`, que o ROCKNIX identifica como R33S) sob o Westonpack; nesse
 caso o SDR++ registra cada `/dev/input/event*` no log e lê o controle direto
@@ -78,8 +96,8 @@ GPTK_PROFILE=fallback
 ```
 
 O launcher passa a usar `sdrpp-fallback.gptk`, que envia teclas para todas as
-ações; o analógico esquerdo vira direcional. Sintonia fina e zoom pelo
-analógico direito exigem o controle nativo.
+ações; o analógico esquerdo vira direcional. Sintonia fina, zoom pelo
+analógico e o mouse virtual exigem o controle nativo.
 
 ## Tela
 
@@ -88,17 +106,22 @@ seguem uma referência de 800×600 (escala 80% a 640×480), para continuarem
 legíveis numa tela de 3,5". **Settings → UI scale** (75–150%) ajusta tudo
 junto.
 
-- **Tela principal:** barra superior (modo, RX, scanner, SNR e volume),
-  frequência grande, linha de informações (filtro, passo, banda, estéreo),
-  espectro e waterfall, barra de dicas.
+- **Tela principal:** barra superior (modo, RX, scanner, mouse, SNR e
+  volume), frequência grande, em FM o nome da estação e o radiotexto do RDS,
+  linha de informações (filtro, passo, banda, estéreo), espectro e waterfall,
+  barra de dicas.
 - **Menus:** ocupam a tela inteira abaixo da barra superior, que passa a
-  mostrar a frequência ao lado do modo e do SNR. O espectro volta ao fechar o
+  mostrar a frequência e o nome RDS ao lado do modo e do SNR. O espectro volta ao fechar o
   menu. Nada é desenhado sob o menu, o que também poupa processamento.
 - **Espectro em tela cheia:** segure Start. A sintonia, o seek e o zoom
   continuam funcionando; Start curto abre o menu.
 
-Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
-Advanced libera squelch e, em **Source**, as opções do RTL-SDR:
+**Source → Device** escolhe entre vários dongles e **Audio → Output**, a saída
+de som. Em FM, **Radio → RDS** mostra o nome da estação (depois de chegar
+inteiro, alguns segundos após sintonizar) e as memórias salvas recebem esse
+nome. Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
+Advanced libera squelch, em Display o tamanho da FFT e a faixa de níveis e,
+em **Source**, as opções do RTL-SDR:
 
 | Opção | Observação |
 |---|---|
@@ -124,7 +147,7 @@ RK3566 do X55. Os padrões deste porte são:
 **FM em mono:** no R35S a decodificação estéreo não roda em tempo real e o
 áudio fica com cliques; sem ela o som é contínuo. Testes no aparelho: com
 estéreo, nem desligar o waterfall nem baixar a taxa para 250 kS/s resolveram.
-**Menu → Radio → Stereo (heavy CPU)** ainda liga o estéreo, e a escolha passa
+**Menu → Radio → Stereo** ainda liga o estéreo, e a escolha passa
 a valer também ao aplicar a banda FM.
 
 1,024 MS/s mostra cerca de 1 MHz de espectro por vez; o scanner se adapta à
@@ -202,6 +225,18 @@ O script compila com `ports/x55/build.sh compile` (mesmo executável, saída em
 `dist/sdrpp-r36s-source.tar.gz`. `bash ports/r36s/build.sh screenshots`
 grava `build-r36s/screenshots/<tela>-<escala>.png` a 640×480, a 100% e 125%,
 incluindo `biast` (confirmação do bias-T) e `spectrum` (tela cheia).
+
+## Alterações da 0.8 (em desenvolvimento)
+
+- Interface e controles iguais aos do X55 (que perdeu o modo desktop):
+  L1/L2 memórias, Select + ▲▼ zoom, Select mute ao soltar, volume pelos
+  botões do aparelho (SDR++ a 100%), R3 liga o mouse virtual.
+- RDS no FM (nome e radiotexto), Source → Device, Audio → Output, FFT e
+  faixa de níveis em Display (Advanced).
+- `--handheld-only` passado pelo launcher em vez de `handheldOnly` no
+  `config.json`.
+- A medir no R35S: o custo do RDS (roda mesmo em mono). Se voltarem os
+  cliques, desligue em Menu → Radio → RDS e informe o `log.txt`.
 
 ## Alterações da 0.7
 

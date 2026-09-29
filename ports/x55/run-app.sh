@@ -19,7 +19,6 @@ cd -- "$APPDIR"
 # little latency for stable playback.  Keep it overridable for diagnostics.
 export SDRPP_AUDIO_BUFFER_MS="${SDRPP_AUDIO_BUFFER_MS:-50}"
 
-# The frontend comes from conf/config.json (handheldUI, true on first run) so
-# that switching to the desktop UI survives a restart. --handheld/--desktop
-# still override it for a single session.
-exec "$APPDIR/sdrpp.aarch64" -r "$APPDIR/conf" --autostart "$@"
+# Handheld interface only, as on every port: no desktop UI; R3 turns the
+# virtual mouse on and off.
+exec "$APPDIR/sdrpp.aarch64" -r "$APPDIR/conf" --autostart --handheld-only "$@"

@@ -1,16 +1,17 @@
 # Backup do SDR++ R35S/R36S 0.7
 
 Backup criado em 2026-09-27. Corresponde ao commit `3dfcf8e` (tag
-`r36s-0.7`). Não é marcado como estável: o áudio em mono com este pacote e
-os analógicos ainda não foram confirmados no aparelho.
+`r36s-0.7`). Não é marcado como estável: o áudio em mono foi confirmado no
+R35S, mas os analógicos ainda não foram confirmados no aparelho. O R36S não
+foi testado.
 
 ## Conteúdo
 
-- `sdrpp-r36s-0.7.zip`: pacote instalável.
-- `sdrpp-r36s-0.7-source.tar.gz`: código-fonte e scripts usados no build
-  (idêntico ao commit `3dfcf8e`, sem `backups/`).
+- Os arquivos históricos `sdrpp-r36s-0.7.zip` e
+  `sdrpp-r36s-0.7-source.tar.gz` não permanecem na árvore pública; podem ser
+  reproduzidos a partir do commit `3dfcf8e`.
 - `build-info.json`: toolchain, imagem de build e versões das dependências.
-- `SHA256SUMS`: hashes para conferir a integridade dos arquivos.
+- `SHA256SUMS`: registro dos hashes dos arquivos históricos.
 
 ## Validação física relatada (R35S, ROCKNIX)
 

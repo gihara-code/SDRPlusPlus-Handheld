@@ -4,10 +4,10 @@
     "items": ["SDR++ R35S-R36S.sh", "sdrpp-r36s"],
     "items_opt": [],
     "attr": {
-        "title": "SDR++ R35S/R36S (experimental)",
+        "title": "SDR++ R35S / R36S test (experimental)",
         "porter": ["gihara"],
-        "desc": "SDR++ receiver for R35S and R36S (RK3326, 640x480) with a gamepad-only Handheld UI, RTL-SDR USB input, audio demodulation, scanner and presets.",
-        "inst": "Extract into the ports directory. Requires an RTL-SDR receiver (USB OTG adapter) and the PortMaster Weston runtime. Physical validation on the R35S is pending; the R36S is not validated. See sdrpp-r36s/README.md.",
+        "desc": "Experimental compact SDR++ profile for RK3326-class handhelds, with RTL-SDR USB input, audio demodulation, scanner and presets. Tested on R35S; R36S testing is requested.",
+        "inst": "Extract into the ports directory. Requires an RTL-SDR receiver (USB OTG adapter) and the PortMaster Weston runtime. Physically tested on R35S. R36S has not been tested and is not confirmed compatible. See sdrpp-r36s/README.md.",
         "genres": ["other"],
         "rtr": true,
         "exp": true,

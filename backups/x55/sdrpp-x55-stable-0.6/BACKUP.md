@@ -5,11 +5,11 @@ ao commit `7d1d615` (tag `x55-stable-0.6`).
 
 ## Conteúdo
 
-- `sdrpp-x55-stable-0.6.zip`: pacote instalável.
-- `sdrpp-x55-stable-0.6-source.tar.gz`: código-fonte e scripts usados no build
-  (idêntico ao commit `7d1d615`).
+- Os arquivos históricos `sdrpp-x55-stable-0.6.zip` e
+  `sdrpp-x55-stable-0.6-source.tar.gz` não permanecem na árvore pública;
+  podem ser reproduzidos a partir do commit `7d1d615`.
 - `build-info.json`: toolchain, imagem de build e versões das dependências.
-- `SHA256SUMS`: hashes para conferir a integridade dos arquivos.
+- `SHA256SUMS`: registro dos hashes dos arquivos históricos.
 
 ## Validação física relatada
 

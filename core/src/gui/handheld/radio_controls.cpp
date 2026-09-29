@@ -99,4 +99,28 @@ void RadioControls::setStereo(bool value) const {
     if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_STEREO, &value, nullptr); }
 }
 
+bool RadioControls::rds() const {
+    bool value = false;
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_GET_RDS, nullptr, &value); }
+    return value;
+}
+
+void RadioControls::setRds(bool value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_RDS, &value, nullptr); }
+}
+
+RadioRdsInfo RadioControls::rdsInfo() const {
+    RadioRdsInfo info;
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_GET_RDS_INFO, nullptr, &info); }
+    return info;
+}
+
+void RadioControls::resetRds() const {
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_RESET_RDS, nullptr, nullptr); }
+}
+
+void RadioControls::setRdsOverlay(bool value) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, RADIO_IFACE_CMD_SET_RDS_OVERLAY, &value, nullptr); }
+}
+
 }

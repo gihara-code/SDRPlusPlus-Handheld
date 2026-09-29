@@ -166,6 +166,7 @@ namespace rds {
             if (blockAvail[BLOCK_TYPE_D]) {
                 programServiceName[psOffset] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
                 programServiceName[psOffset + 1] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
+                psSegments |= 1 << offset;
             }
         }
         else if (groupType == 2) {
@@ -200,6 +201,45 @@ namespace rds {
                 }
             }
         }
+    }
+
+    void RDSDecoder::reset() {
+        std::lock_guard<std::mutex> lck(groupMtx);
+        anyGroupLastUpdate = {};
+        group0LastUpdate = {};
+        group2LastUpdate = {};
+        programServiceName = "        ";
+        psSegments = 0;
+        radioText = std::string(64, ' ');
+    }
+
+    std::string RDSDecoder::toUtf8(const std::string& text) {
+        // EBU Latin (IEC 62106 annex E) 0x80-0xFF to Latin-1, 0 where the
+        // character has no Latin-1 form.
+        static const uint8_t LATIN1[128] = {
+            0xE1, 0xE0, 0xE9, 0xE8, 0xED, 0xEC, 0xF3, 0xF2, 0xFA, 0xF9, 0xD1, 0xC7, 0, 0xDF, 0xA1, 0,
+            0xE2, 0xE4, 0xEA, 0xEB, 0xEE, 0xEF, 0xF4, 0xF6, 0xFB, 0xFC, 0xF1, 0xE7, 0, 0, 0, 0,
+            0xAA, 0, 0xA9, 0, 0, 0, 0, 0, 0, 0, 0xA3, '$', 0, 0, 0, 0,
+            0xBA, 0xB9, 0xB2, 0xB3, 0xB1, 0, 0, 0, 0xB5, 0xBF, 0xF7, 0xB0, 0xBC, 0xBD, 0xBE, 0xA7,
+            0xC1, 0xC0, 0xC9, 0xC8, 0xCD, 0xCC, 0xD3, 0xD2, 0xDA, 0xD9, 0, 0, 0, 0, 0, 0,
+            0xC2, 0xC4, 0xCA, 0xCB, 0xCE, 0xCF, 0xD4, 0xD6, 0xDB, 0xDC, 0, 0, 0, 0, 0, 0,
+            0xC3, 0xC5, 0xC6, 0, 0, 0xDD, 0xD5, 0xD8, 0xDE, 0, 0, 0, 0, 0, 0, 0xF0,
+            0xE3, 0xE5, 0xE6, 0, 0, 0xFD, 0xF5, 0xF8, 0xFE, 0, 0, 0, 0, 0, 0, 0,
+        };
+        std::string out;
+        for (unsigned char c : text) {
+            if (c == '\r') { break; }
+            unsigned int code = c < 0x20 ? ' ' : (c < 0x80 ? c : LATIN1[c - 0x80]);
+            if (!code) { code = '?'; }
+            if (code < 0x80) { out += (char)code; }
+            else {
+                out += (char)(0xC0 | (code >> 6));
+                out += (char)(0x80 | (code & 0x3F));
+            }
+        }
+        size_t first = out.find_first_not_of(' ');
+        if (first == std::string::npos) { return ""; }
+        return out.substr(first, out.find_last_not_of(' ') - first + 1);
     }
 
     bool RDSDecoder::anyGroupValid() {

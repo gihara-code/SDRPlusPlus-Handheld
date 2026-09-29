@@ -67,7 +67,7 @@ os.execvp(args[0],args)
     write(port / 'sdrpp.aarch64', '''#!/usr/bin/env python3
 import json,os,sys
 from pathlib import Path
-Path(os.environ['FIXTURE_ROOT']+'/invocation.json').write_text(json.dumps({'cwd':os.getcwd(),'args':sys.argv[1:],'resolution':os.environ['CRUSTY_RESOLUTION'],'audio_buffer_ms':os.environ['SDRPP_AUDIO_BUFFER_MS']}))
+Path(os.environ['FIXTURE_ROOT']+'/invocation.json').write_text(json.dumps({'cwd':os.getcwd(),'args':sys.argv[1:],'resolution':os.environ['CRUSTY_RESOLUTION'],'cursor':os.environ['CRUSTY_SHOW_CURSOR'],'audio_buffer_ms':os.environ['SDRPP_AUDIO_BUFFER_MS']}))
 sys.exit(7)
 ''')
     mapping = '19009b4d4b4800000111000000010000,retrogame_joypad,a:b1,rightx:a2,platform:Linux,\n'
@@ -78,8 +78,9 @@ sys.exit(7)
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15)
         assert result.returncode == 7, result.stdout
         invocation = json.loads((root / 'invocation.json').read_text())
-        # No --handheld: the frontend saved in config.json must win.
-        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart'], 'resolution': '1280x720', 'audio_buffer_ms': '50'}, invocation
+        # Handheld interface only, with no OS cursor (the virtual mouse draws its own).
+        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart', '--handheld-only'],
+                              'resolution': '1280x720', 'cursor': '0', 'audio_buffer_ms': '50'}, invocation
         # GLFW gets the SDL mapping PortMaster generated.
         assert (port / 'conf/gamecontrollerdb.txt').read_text() == mapping
         gptokeyb_args = (root / 'gptokeyb.txt').read_text().splitlines()
@@ -88,28 +89,12 @@ sys.exit(7)
     config = port / 'conf/config.json'
     data = json.loads(config.read_text())
     assert data['source'] == 'RTL-SDR'
-    assert data['handheldUI'] is True
+    assert data['streams']['Radio']['volume'] == 1.0
     data['frequency'] = 145500000
     config.write_text(json.dumps(data))
     launch()
     assert json.loads(config.read_text())['frequency'] == 145500000
-    # A desktop choice made in 0.6 survives restarts...
-    data = json.loads(config.read_text())
-    data['handheldUI'] = False
-    config.write_text(json.dumps(data))
-    launch()
-    assert json.loads(config.read_text())['handheldUI'] is False
-    # ...but a false value left by an older launcher is migrated once.
-    (port / 'conf/.frontend-0.6').unlink()
-    launch()
-    assert json.loads(config.read_text())['handheldUI'] is True
-    # Pretty-printed configs without the key (0.4) gain it on the first line.
-    del data['handheldUI']
-    config.write_text(json.dumps(data, indent=4))
-    (port / 'conf/.frontend-0.6').unlink()
-    launch()
-    assert json.loads(config.read_text())['handheldUI'] is True
     (port / 'controls.cfg').write_text('GPTK_PROFILE=fallback\n')
     launch('sdrpp-fallback.gptk')
-    assert (root / 'cleanup.txt').read_text().splitlines() == ['finished'] * 6
-print('PASS: gamepad mapping for GLFW, first-run config, preserved settings, saved frontend, gptk profiles, paths with spaces, working directory, exit status, cleanup')
+    assert (root / 'cleanup.txt').read_text().splitlines() == ['finished'] * 3
+print('PASS: gamepad mapping for GLFW, first-run config, preserved settings, handheld only, gptk profiles, paths with spaces, working directory, exit status, cleanup')

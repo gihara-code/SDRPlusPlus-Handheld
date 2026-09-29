@@ -24,6 +24,9 @@ public:
         const VirtualMouseConfig& config);
     void drawCursor(const VirtualMouseConfig& config) const;
     void deactivate();
+    // Shows the cursor and takes over the mouse at once, for an explicit
+    // "mouse on" (R3). The first activation starts at the screen centre.
+    void activate();
 
     InputMode mode() const { return inputMode; }
     bool active() const { return inputMode == InputMode::VirtualMouse; }

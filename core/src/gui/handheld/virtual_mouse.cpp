@@ -38,6 +38,25 @@ void VirtualMouse::deactivate() {
     ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
 }
 
+void VirtualMouse::activate() {
+    ImGuiIO& io = ImGui::GetIO();
+    // Before the first frame the display size is unknown: update() then
+    // starts from the centre itself.
+    if (!initialized && io.DisplaySize.x > 0.0f) {
+        cursorX = io.DisplaySize.x * 0.5f;
+        cursorY = io.DisplaySize.y * 0.5f;
+        initialized = true;
+    }
+    inputMode = InputMode::VirtualMouse;
+    cursorVisible = true;
+    idleTime = 0.0f;
+    revealHold = false;
+    backend::setMouseScreenPos(cursorX, cursorY);
+    io.AddMousePosEvent(cursorX, cursorY);
+    lastSystemX = cursorX;
+    lastSystemY = cursorY;
+}
+
 void VirtualMouse::update(float deltaTime, float rightX, float rightY, float scrollY,
         bool leftButton, bool rightButton, bool navigationActivity,
         const VirtualMouseConfig& config) {

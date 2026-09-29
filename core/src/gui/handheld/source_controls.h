@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace handheld {
 
@@ -25,6 +26,11 @@ public:
     void setPpm(int value) const;
     bool biasT() const;
     void setBiasT(bool enabled) const;
+    // Connected dongles (rescanned while stopped) and the one in use (-1 if
+    // none). Choosing one works only while the receiver is stopped.
+    std::vector<std::string> devices() const;
+    int device() const;
+    void setDevice(int index) const;
 
 private:
     std::string interfaceName;

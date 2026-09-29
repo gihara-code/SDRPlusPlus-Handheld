@@ -7,7 +7,7 @@
     "handheldFontScale": 1.0,
     "handheldDeadzone": 0.18,
     "handheldTuneSensitivity": 1.0,
-    "handheldVirtualMouse": true,
+    "handheldVirtualMouse": false,
     "handheldMouseSensitivity": 1.0,
     "handheldMouseDeadzone": 0.15,
     "handheldMouseAcceleration": 1.0,
@@ -50,7 +50,7 @@
         "Frequency Manager": { "module": "frequency_manager", "enabled": true }
     },
     "streams": {
-        "Radio": { "muted": false, "sink": "Audio", "volume": 0.5 }
+        "Radio": { "muted": false, "sink": "Audio", "volume": 1.0 }
     },
     "menuElements": [
         { "name": "Source", "open": true },

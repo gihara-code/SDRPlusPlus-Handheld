@@ -169,6 +169,9 @@ public:
     }
 
     void selectById(int id) {
+        // start() opens devId: keep it in step with the name, also when the
+        // saved device is restored at startup.
+        devId = id;
         selectedDevName = devNames[id];
 
 #ifndef __ANDROID__
@@ -330,6 +333,37 @@ private:
             if (!self->selectedDevName.empty()) {
                 config.acquire();
                 config.conf["devices"][self->selectedDevName]["biasT"] = self->biasT;
+                config.release(true);
+            }
+        }
+        else if (code == SOURCE_CONTROL_IFACE_GET_DEVICES && out) {
+            // Rescanning is only safe while no device is open.
+            if (!self->running) {
+                std::string selected = self->selectedDevName;
+                self->refresh();
+                self->devId = -1;
+                for (int i = 0; i < self->devCount; i++) {
+                    if (self->devNames[i] == selected) { self->devId = i; }
+                }
+            }
+            auto* names = (std::vector<std::string>*)out;
+            names->clear();
+            for (const std::string& name : self->devNames) {
+                // Drop the ImGui ID suffix ("##0").
+                names->push_back(name.substr(0, name.find("##")));
+            }
+        }
+        else if (code == SOURCE_CONTROL_IFACE_GET_DEVICE && out) {
+            *(int*)out = self->selectedDevName.empty() ? -1 : self->devId;
+        }
+        else if (code == SOURCE_CONTROL_IFACE_SET_DEVICE && in && !self->running) {
+            int id = *(int*)in;
+            if (id < 0 || id >= self->devCount) { return; }
+            self->selectById(id);
+            core::setInputSampleRate(self->sampleRate);
+            if (!self->selectedDevName.empty()) {
+                config.acquire();
+                config.conf["device"] = self->selectedDevName;
                 config.release(true);
             }
         }

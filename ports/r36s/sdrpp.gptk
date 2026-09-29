@@ -1,14 +1,15 @@
-# Default R35S/R36S mapping. SDR++ reads the pad natively through GLFW
-# (sticks, R1/R2 seek, everything). gptokeyb only mirrors buttons as keys
-# with the same meaning, so a button that a firmware hides from GLFW still
-# works without producing a second, different action. It also provides the
-# PortMaster exit hotkey.
+# Default R35S/R36S mapping. SDR++ reads the pad natively (GLFW, or
+# /dev/input directly when GLFW does not list it). gptokeyb only mirrors
+# buttons as keys with the same meaning, so a button that a firmware hides
+# still works without producing a second, different action. It also provides
+# the PortMaster exit hotkey.
 #
-# R1/R2 are seek up/down (F5/F6 in SDR++). The sticks and L3/R3 must not
-# become arrows here: that would tune twice. They are bound to F9, F10 and
-# F12, which SDR++ ignores, so gptokeyb's defaults do not apply. There is no
-# mouse on this port. For firmwares where GLFW does not see the pad, use
-# sdrpp-fallback.gptk (see README, controls.cfg).
+# Same keys on every port: L1/L2 memories (F7/F8), R1/R2 seek (F5/F6), R3
+# virtual mouse (F12), Select mute and zoom with up/down (F1). The sticks and
+# L3 must not become arrows here: that would tune twice. They are bound to F9
+# and F10, which SDR++ ignores, so gptokeyb's defaults do not apply. For
+# firmwares where no native pad is found, use sdrpp-fallback.gptk (README,
+# controls.cfg).
 up = up
 down = down
 left = left
@@ -19,11 +20,11 @@ x = x
 y = p
 start = m
 back = f1
-l1 = equals
-l2 = minus
+l1 = f7
+l2 = f8
 r1 = f5
 r2 = f6
-l3 = f12
+l3 = f9
 r3 = f12
 left_analog_up = f9
 left_analog_down = f9

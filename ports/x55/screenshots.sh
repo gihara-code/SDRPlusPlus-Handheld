@@ -2,16 +2,16 @@
 # Layout check: renders every handheld screen of the packaged ARM64 binary at
 # the port's screen size (X55 1280x720 at 100% and 150% UI scale; R35S/R36S
 # 640x480 at 100% and 125%) with Xvfb/llvmpipe, in advanced menu mode (every
-# row present). Invoked inside the ARM64 builder after packaging.
+# row present), with a simulated RDS station. Invoked inside the ARM64
+# builder after packaging.
 set -euo pipefail
 PORT=/out/package/sdrpp-${SDRPP_PORT:-x55}
 OUT=/out/screenshots
 RESOLUTION="$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["windowSize"]; print("%dx%d" % (s["w"], s["h"]))' "$PORT/config.default.json")"
-SCREENS=(main quick menu bands radio memories scanner source audio display settings exit)
+SCREENS=(main quick menu bands radio memories scanner source audio display settings exit biast spectrum devices audiodevices mouse)
 SCALES=(1.0 1.5)
 PERCENT=(100 150)
-if grep -q '"handheldOnly": *true' "$PORT/config.default.json"; then
-    SCREENS+=(biast spectrum)
+if [[ "${RESOLUTION%x*}" -lt 960 ]]; then
     SCALES=(1.0 1.25)
     PERCENT=(100 125)
 fi
@@ -56,7 +56,8 @@ PY
         name="${screen}-${PERCENT[$index]}"
         log="$OUT/$name.log"
         env DISPLAY=:98 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe SDRPP_HANDHELD_SCREEN="$screen" \
-            stdbuf -oL -eL ./sdrpp.aarch64 -r "$CONF" > "$log" 2>&1 &
+            SDRPP_HANDHELD_FAKE_RDS="RADIO XYZ|Tocando agora: Canção do Coração - Música Popular Brasileira" \
+            stdbuf -oL -eL ./sdrpp.aarch64 -r "$CONF" --handheld-only > "$log" 2>&1 &
         APP_PID=$!
         for _ in $(seq 90); do
             grep -q 'Ready\.' "$log" && break

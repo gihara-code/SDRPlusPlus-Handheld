@@ -1,12 +1,11 @@
 name: Build Binaries
 
+# Inherited upstream multi-platform workflow. It does not build or test the
+# handheld packages, and its external downloads/actions have not been reviewed
+# for this fork. Keep it available for deliberate diagnostics without running
+# it automatically on every contribution.
 on:
-    push:
-        branches-ignore:
-        - nightly
-    pull_request:
-        branches-ignore:
-        - nightly
+    workflow_dispatch:
 
 env:
     # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)

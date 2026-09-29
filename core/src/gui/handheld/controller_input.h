@@ -23,9 +23,14 @@ enum class Action {
     StepUp,
     VolumeDown,
     VolumeUp,
-    // Handheld-only ports: R1 / R2 (the X55 uses them as mouse buttons).
+    // Handheld-only: R1 / R2 (mouse buttons in the desktop-capable build).
     SeekUp,
     SeekDown,
+    // Handheld-only: L1 / L2 (volume in the desktop-capable build).
+    MemoryPrevious,
+    MemoryNext,
+    // Handheld-only: R3 turns the virtual mouse on and off.
+    MouseToggle,
     Count
 };
 
@@ -47,14 +52,20 @@ public:
     void drawVirtualMouse(const VirtualMouseConfig& config) const { virtualMouse.drawCursor(config); }
     void deactivateVirtualMouse() { virtualMouse.deactivate(); }
 
-    float tuneAxis() const { return leftX; }
-    // Handheld-only ports: right stick X fine-tunes, Y zooms the spectrum.
-    // Always 0 while the right stick drives the virtual mouse.
-    float fineTuneAxis() const { return handheldOnly ? rightXFiltered : 0.0f; }
-    float zoomAxis() const { return handheldOnly ? rightYFiltered : 0.0f; }
-    // Without the desktop frontend there is nothing to point at: R1/R2 and
-    // the right stick become receiver controls and the virtual mouse is off.
+    float tuneAxis() const { return mouseMode ? 0.0f : leftX; }
+    // Left stick Y, for scrolling menus (down is positive).
+    float scrollAxis() const { return mouseMode ? 0.0f : leftYFiltered; }
+    // Handheld-only: right stick X fine-tunes, Y zooms the spectrum. Always
+    // 0 while the right stick drives the virtual mouse.
+    float fineTuneAxis() const { return handheldOnly && !mouseMode ? rightXFiltered : 0.0f; }
+    float zoomAxis() const { return handheldOnly && !mouseMode ? rightYFiltered : 0.0f; }
+    // Without the desktop frontend, R1/R2, L1/L2 and the right stick are
+    // receiver controls, and the virtual mouse is off until R3 turns it on.
     void setHandheldOnly(bool value) { handheldOnly = value; }
+    // Handheld-only: the virtual mouse is on (R3). A clicks; R3, B, the
+    // D-pad or MOUSE_IDLE_SECONDS without use turn it off.
+    bool mouseModeActive() const { return mouseMode; }
+    void setMouseMode(bool value);
     // For a joystick GLFW has no usable mapping for: SDR++ applies this SDL
     // mapping to its raw axes and buttons instead.
     void setFallbackMapping(int joystick, const GamepadMapping& mapping) {
@@ -69,6 +80,7 @@ public:
     }
 
     static constexpr float LONG_PRESS_SECONDS = 1.0f;
+    static constexpr float MOUSE_IDLE_SECONDS = 5.0f;
 
 private:
     struct ButtonState {
@@ -92,7 +104,12 @@ private:
     float rightY = 0.0f;
     float rightXFiltered = 0.0f;
     float rightYFiltered = 0.0f;
+    float leftYFiltered = 0.0f;
     bool handheldOnly = false;
+    bool mouseMode = false;
+    float mouseIdle = 0.0f;
+    // A button that turned the mouse off does nothing else until released.
+    std::array<bool, static_cast<size_t>(Action::Count)> suppressed{};
     bool leftTriggerDown = false;
     bool rightTriggerDown = false;
     VirtualMouse virtualMouse;

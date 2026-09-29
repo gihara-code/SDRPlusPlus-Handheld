@@ -5,10 +5,11 @@ e PortMaster.
 
 ## Conteúdo
 
-- `sdrpp-x55-stable-0.4.zip`: pacote instalável.
-- `sdrpp-x55-stable-0.4-source.tar.gz`: código-fonte e scripts usados no build.
+- Os arquivos históricos `sdrpp-x55-stable-0.4.zip` e
+  `sdrpp-x55-stable-0.4-source.tar.gz` não permanecem na árvore pública;
+  devem ser reproduzidos a partir do código correspondente.
 - `build-info.json`: toolchain, imagem de build e versões das dependências.
-- `SHA256SUMS`: hashes para conferir a integridade dos arquivos.
+- `SHA256SUMS`: registro dos hashes dos arquivos históricos.
 
 ## Validação física relatada
 

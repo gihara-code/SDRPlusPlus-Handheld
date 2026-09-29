@@ -12,6 +12,10 @@ echo "PASS: non-blocking DSP stream read"
 g++ -std=c++17 -O2 -pthread /src/ports/x55/test_audio_fifo.cpp -o /out/test-audio-fifo
 /out/test-audio-fifo
 
+g++ -std=c++17 -O2 -pthread -I/src/core/src /src/ports/x55/test_rds_text.cpp \
+    /src/decoder_modules/radio/src/rds.cpp -o /out/test-rds-text
+/out/test-rds-text
+
 g++ -std=c++17 -O2 -pthread -I/src/core/src -I/src/core/src/imgui \
     /src/ports/x55/test_virtual_mouse.cpp \
     /src/core/src/gui/handheld/controller_input.cpp \

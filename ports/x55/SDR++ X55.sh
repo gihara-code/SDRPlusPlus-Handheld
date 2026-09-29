@@ -23,17 +23,6 @@ mkdir -p conf || exit 1
 if [ ! -f conf/config.json ]; then
     cp config.default.json conf/config.json || exit 1
 fi
-# One-time migration to 0.6: earlier launchers forced --handheld, so a config
-# may hold handheldUI=false (filled in by SDR++) without the user choosing it.
-# From now on the saved choice is respected.
-if [ ! -f conf/.frontend-0.6 ]; then
-    if grep -q '"handheldUI"' conf/config.json; then
-        sed -i 's/"handheldUI": *false/"handheldUI": true/' conf/config.json
-    else
-        sed -i '1s/^{$/{ "handheldUI": true,/' conf/config.json
-    fi
-    touch conf/.frontend-0.6
-fi
 chmod +x sdrpp.aarch64 run-app.sh
 # SDR++ reads the pad through GLFW, which ignores SDL's mapping variables:
 # hand it the mapping PortMaster generated for this device.
@@ -80,7 +69,8 @@ trap cleanup EXIT
 pm_platform_helper "$GAMEDIR/sdrpp.aarch64"
 $GPTOKEYB "sdrpp.aarch64" -c "$GAMEDIR/$gptk_file" &
 
-$ESUDO env CRUSTY_RESOLUTION=1280x720 CRUSTY_SHOW_CURSOR=1 \
+# The virtual mouse (R3) draws its own cursor: the OS cursor stays hidden.
+$ESUDO env CRUSTY_RESOLUTION=1280x720 CRUSTY_SHOW_CURSOR=0 \
     LIBGL_ES=2 LIBGL_GL=21 LIBGL_NOHIGHP=1 LIBGL_NOBANNER=1 \
     "$weston_dir/westonwrap.sh" "${weston_options[@]}" \
     "$GAMEDIR/run-app.sh"

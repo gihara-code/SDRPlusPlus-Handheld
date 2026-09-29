@@ -1,41 +1,51 @@
 ---
-name: Bug report
-about: Report crashes or unexpected behavior
-title: ''
-labels: bug
-assignees: ''
-
+name: Handheld bug report
+about: Report a reproducible problem with the handheld port
+title: "[Bug] Short description"
+labels: "bug"
+assignees: ""
 ---
 
-FIRST: Before reporting any bug, make sure that the bug you are reporting has not been reported before. Also, try to use the [nightly version](https://www.sdrpp.org/nightly) if possible in case I've already fixed the bug.
+## Environment
 
-**Hardware**
-- CPU: 
-- RAM:
-- GPU: 
-- SDR: (Remote or local? If remote, what protocol?)
+- Handheld manufacturer and exact model/revision:
+- ROCKNIX version/build date:
+- Architecture reported by `uname -m`:
+- Package (`x55` or `r36s`), port version, and commit if self-built:
+- SDR dongle model/tuner:
+- USB/OTG adapter or powered hub:
+- Audio output selected:
+- Display resolution and ROCKNIX device tree, if relevant:
 
-**Software**
-- Operating System: Name + Exact version (eg. Windows 10 x64, Ubuntu 22.04, MacOS 10.15)
-- SDR++: Version + Build date (available either in the window title or in the credits menu which you can access by clicking on the SDR++ icon in the top right corner of the software).
+## Problem
 
-**Bug Description**
-A clear description of the bug.
+Describe what happened and what you expected. Include exact steps from power-on or launch to the failure.
 
-**Steps To Reproduce**
-1. ...
-2. ...
-3. ...
+## Functional state
 
-**Only If SDR++ fails to lauch or the SDR fails to start:**
-Run SDR++ from a command line window with special parameters:
-* On Windows, open a terminal and `cd` to SDR++'s directory and run `.\sdrpp.exe -c` (if running SDR++ version 1.0.4 or older, use `-s` instead, though you should probably update SDR++ instead...)
-* On Linux: Open a terminal and run `sdrpp -c`
-* On MacOS: Open a terminal and run `/path/to/the/SDR++.app/Contents/MacOS/sdrpp -c`
-Then, post the **entire** logs from start to after the issue. **DOT NOT truncate to where you *think* the error is...**
+Use **Works**, **Broken**, or **Not tested**, then add a short note.
 
-**Screenshots**
-Add any screenshot that is relevant to the bug (GUI error messages, strange behavior, graphics glitch, etc...).
+- Initialization / reaches main screen:
+- SDR detection and reception:
+- Audio:
+- D-pad and face buttons:
+- Shoulder buttons, Select, and Start:
+- Analog sticks and stick clicks:
+- Virtual mouse:
 
-**Additional info**
-Add any other relevant information.
+## Frequency and settings
+
+If relevant, include mode, sample rate, FFT size/rate, stereo/mono, selected output, and whether native or fallback controls were used. Do not include sensitive location data.
+
+## Logs
+
+Attach the installed package's `log.txt` and `build-info.json`. If self-built, include the command and relevant build/smoke output. Redact usernames, personal paths, device serials, network addresses, tokens, and keys.
+
+## Regression
+
+- Did an earlier package work? Which version?
+- Does the problem happen after removing only a temporary copy of `conf/` and allowing clean defaults to be created? Back up your settings first.
+
+## Additional evidence
+
+Add screenshots or a short video if they help and contain no personal information.

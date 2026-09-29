@@ -136,6 +136,15 @@ namespace rds {
         bool radioTextValid() { std::lock_guard<std::mutex> lck(groupMtx); return group2Valid(); }
         std::string getRadioText() { std::lock_guard<std::mutex> lck(groupMtx); return radioText; }
 
+        // All four segments of the name arrived since the last reset, so no
+        // half of the previous station's name is left in it.
+        bool PSNameComplete() { std::lock_guard<std::mutex> lck(groupMtx); return group0Valid() && psSegments == 0xF; }
+        // Forgets the received data after a retune (the bit sync is kept).
+        void reset();
+        // RDS text uses the EBU Latin character set: UTF-8, trimmed, cut at
+        // the end-of-text carriage return. Characters outside Latin-1 become '?'.
+        static std::string toUtf8(const std::string& text);
+
     private:
         static uint16_t calcSyndrome(uint32_t block);
         static uint32_t correctErrors(uint32_t block, BlockType type, bool& recovered);
@@ -170,6 +179,7 @@ namespace rds {
         uint8_t decoderIdent;
         uint16_t alternateFrequency;
         std::string programServiceName = "        ";
+        uint8_t psSegments = 0;
 
         // Group type 2
         std::chrono::time_point<std::chrono::high_resolution_clock> group2LastUpdate;

@@ -21,6 +21,7 @@ void CommandArgsParser::defineAll() {
         define('\0', "autostart", "Automatically start the SDR after loading");
         define('\0', "handheld", "Use the gamepad-first handheld interface");
         define('\0', "desktop", "Force the classic desktop interface");
+        define('\0', "handheld-only", "Handheld interface only: no desktop interface, R3 toggles the virtual mouse");
 }
 
 int CommandArgsParser::parse(int argc, char* argv[]) {

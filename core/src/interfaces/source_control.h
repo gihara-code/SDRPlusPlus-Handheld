@@ -24,4 +24,10 @@ enum {
     // Bias-T (bool): powers the antenna input.
     SOURCE_CONTROL_IFACE_GET_BIAS_T,
     SOURCE_CONTROL_IFACE_SET_BIAS_T,
+    // Connected devices (std::vector<std::string>, rescanned on each call),
+    // the selected one (int index, -1 if none) and a new choice (int, only
+    // while the source is stopped).
+    SOURCE_CONTROL_IFACE_GET_DEVICES,
+    SOURCE_CONTROL_IFACE_GET_DEVICE,
+    SOURCE_CONTROL_IFACE_SET_DEVICE,
 };

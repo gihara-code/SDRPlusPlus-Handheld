@@ -4,7 +4,6 @@
     "fullscreen": true,
     "maxFrameRate": 30,
     "handheldUI": true,
-    "handheldOnly": true,
     "handheldBasicMode": true,
     "handheldFontScale": 1.0,
     "handheldDeadzone": 0.18,
@@ -53,7 +52,7 @@
         "Frequency Manager": { "module": "frequency_manager", "enabled": true }
     },
     "streams": {
-        "Radio": { "muted": false, "sink": "Audio", "volume": 0.5 }
+        "Radio": { "muted": false, "sink": "Audio", "volume": 1.0 }
     },
     "menuElements": [
         { "name": "Source", "open": true },

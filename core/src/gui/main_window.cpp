@@ -1,4 +1,5 @@
 #include <gui/main_window.h>
+#include <algorithm>
 #include <gui/gui.h>
 #include "imgui.h"
 #include <stdio.h>
@@ -705,6 +706,19 @@ void MainWindow::setPlayState(bool _playing) {
         sigpath::sourceManager.stop();
         sigpath::iqFrontEnd.flushInputBuffer();
     }
+}
+
+void MainWindow::setFFTRange(float min, float max) {
+    fftMax = std::clamp(max, -150.0f, 0.0f);
+    fftMin = std::clamp(min, -160.0f, fftMax - 10.0f);
+    gui::waterfall.setFFTMin(fftMin);
+    gui::waterfall.setWaterfallMin(fftMin);
+    gui::waterfall.setFFTMax(fftMax);
+    gui::waterfall.setWaterfallMax(fftMax);
+    core::configManager.acquire();
+    core::configManager.conf["min"] = fftMin;
+    core::configManager.conf["max"] = fftMax;
+    core::configManager.release(true);
 }
 
 void MainWindow::setViewBandwidthSlider(float bandwidth) {

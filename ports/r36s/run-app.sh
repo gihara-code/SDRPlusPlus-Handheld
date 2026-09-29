@@ -20,5 +20,6 @@ cd -- "$APPDIR"
 export SDRPP_AUDIO_BUFFER_MS="${SDRPP_AUDIO_BUFFER_MS:-40}"
 export SDRPP_AUDIO_FIFO_MS="${SDRPP_AUDIO_FIFO_MS:-200}"
 
-# conf/config.json sets handheldOnly: this port has no desktop frontend.
-exec "$APPDIR/sdrpp.aarch64" -r "$APPDIR/conf" --autostart "$@"
+# Handheld interface only, as on every port: no desktop UI; R3 turns the
+# virtual mouse on and off.
+exec "$APPDIR/sdrpp.aarch64" -r "$APPDIR/conf" --autostart --handheld-only "$@"

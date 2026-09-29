@@ -92,7 +92,7 @@ sys.exit(7)
         # The detected size and where it came from reach log.txt.
         assert 'SDR++ R3xS: display %s (%s)' % (resolution, source) in (port / 'log.txt').read_text()
         invocation = json.loads((root / 'invocation.json').read_text())
-        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart'],
+        assert invocation == {'cwd': str(port), 'args': ['-r', str(port / 'conf'), '--autostart', '--handheld-only'],
                               'resolution': resolution, 'cursor': '0', 'audio_buffer_ms': '40', 'audio_fifo_ms': '200'}, invocation
         # GLFW gets the SDL mapping PortMaster generated.
         assert (port / 'conf/gamecontrollerdb.txt').read_text() == mapping
@@ -103,8 +103,8 @@ sys.exit(7)
     config = port / 'conf/config.json'
     data = json.loads(config.read_text())
     assert data['source'] == 'RTL-SDR'
-    assert data['handheldUI'] is True and data['handheldOnly'] is True
-    assert data['handheldVirtualMouse'] is False
+    assert data['handheldUI'] is True and 'handheldOnly' not in data
+    assert data['streams']['Radio']['volume'] == 1.0
     # FM in mono: the RK3326 cannot decode stereo in real time.
     assert data['handheldFmStereo'] is False
     assert data['windowSize'] == {'w': 640, 'h': 480} and data['maxFrameRate'] == 30

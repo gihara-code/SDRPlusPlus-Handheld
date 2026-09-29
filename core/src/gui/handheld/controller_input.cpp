@@ -57,7 +57,7 @@ void ControllerInput::set(Action action, bool isDown, float deltaTime) {
 
 void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouseConfig& mouseConfig, bool focusNavigation) {
     std::array<bool, static_cast<size_t>(Action::Count)> values{};
-    leftX = leftY = rightX = rightY = rightXFiltered = rightYFiltered = 0.0f;
+    leftX = leftY = rightX = rightY = rightXFiltered = rightYFiltered = leftYFiltered = 0.0f;
     gamepadConnected = false;
     bool leftClick = false;
     bool rightClick = false;
@@ -105,15 +105,18 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         values[(size_t)Action::Favorite] = button(GLFW_GAMEPAD_BUTTON_Y);
         values[(size_t)Action::Menu] = button(GLFW_GAMEPAD_BUTTON_START);
         values[(size_t)Action::Mute] = button(GLFW_GAMEPAD_BUTTON_BACK);
-        values[(size_t)Action::VolumeUp] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
         leftTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], leftTriggerDown);
-        values[(size_t)Action::VolumeDown] = leftTriggerDown;
         rightTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], rightTriggerDown);
         if (handheldOnly) {
+            values[(size_t)Action::MemoryPrevious] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+            values[(size_t)Action::MemoryNext] = leftTriggerDown;
             values[(size_t)Action::SeekUp] = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
             values[(size_t)Action::SeekDown] = rightTriggerDown;
+            values[(size_t)Action::MouseToggle] = button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB);
         }
         else {
+            values[(size_t)Action::VolumeUp] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+            values[(size_t)Action::VolumeDown] = leftTriggerDown;
             // Mouse buttons sit under the right index finger, next to the right stick.
             leftClick = rightTriggerDown;
             rightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
@@ -124,6 +127,7 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         rightY = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
         rightXFiltered = filterAxis(rightX, deadzone);
         rightYFiltered = filterAxis(rightY, deadzone);
+        leftYFiltered = filterAxis(leftY, deadzone);
     }
     else {
         leftTriggerDown = false;
@@ -150,26 +154,82 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
     values[(size_t)Action::StepUp] |= ImGui::IsKeyDown(ImGuiKey_PageUp);
     values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
     values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
-    // gptokeyb mirrors R1/R2 of handheld-only ports as F5/F6.
-    values[(size_t)Action::SeekUp] |= ImGui::IsKeyDown(ImGuiKey_F5);
-    values[(size_t)Action::SeekDown] |= ImGui::IsKeyDown(ImGuiKey_F6);
+    // gptokeyb mirrors the handheld-only buttons with the same meaning:
+    // R1/R2 as F5/F6, L1/L2 as F7/F8, R3 as F12.
+    if (handheldOnly) {
+        values[(size_t)Action::SeekUp] |= ImGui::IsKeyDown(ImGuiKey_F5);
+        values[(size_t)Action::SeekDown] |= ImGui::IsKeyDown(ImGuiKey_F6);
+        values[(size_t)Action::MemoryPrevious] |= ImGui::IsKeyDown(ImGuiKey_F7);
+        values[(size_t)Action::MemoryNext] |= ImGui::IsKeyDown(ImGuiKey_F8);
+        values[(size_t)Action::MouseToggle] |= ImGui::IsKeyDown(ImGuiKey_F12);
+    }
+    else {
+        values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
+        values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
+    }
 
-    // Volume and mute are not navigation: they must not hide the cursor.
-    bool navigationActivity = focusNavigation && (values[(size_t)Action::Up] || values[(size_t)Action::Down] ||
-        values[(size_t)Action::Left] || values[(size_t)Action::Right] ||
-        values[(size_t)Action::Confirm] || values[(size_t)Action::Back] ||
-        values[(size_t)Action::Alt] || values[(size_t)Action::Favorite] ||
-        values[(size_t)Action::Menu] || values[(size_t)Action::StepDown] ||
-        values[(size_t)Action::StepUp] || values[(size_t)Action::SeekUp] ||
-        values[(size_t)Action::SeekDown]);
     VirtualMouseConfig effectiveMouse = mouseConfig;
-    if (handheldOnly) { effectiveMouse.enabled = false; }
+    bool navigationActivity = false;
+    if (handheldOnly) {
+        // A button that ended mouse mode stays inert until it is released.
+        for (size_t i = 0; i < values.size(); ++i) {
+            if (!values[i]) { suppressed[i] = false; }
+            if (suppressed[i]) { values[i] = false; }
+        }
+        auto edge = [&](Action action) { return values[(size_t)action] && !buttons[(size_t)action].down; };
+        auto consume = [&](Action action) {
+            suppressed[(size_t)action] = true;
+            values[(size_t)action] = false;
+        };
+        bool toggle = edge(Action::MouseToggle);
+        if (mouseMode) {
+            bool leave = toggle;
+            for (Action action : { Action::Back, Action::Up, Action::Down, Action::Left, Action::Right }) {
+                if (edge(action)) {
+                    leave = true;
+                    consume(action);
+                }
+            }
+            bool used = rightXFiltered != 0.0f || rightYFiltered != 0.0f || leftYFiltered != 0.0f || values[(size_t)Action::Confirm];
+            mouseIdle = used ? 0.0f : mouseIdle + deltaTime;
+            if (leave || mouseIdle >= MOUSE_IDLE_SECONDS) { setMouseMode(false); }
+        }
+        else if (toggle) {
+            setMouseMode(true);
+        }
+        if (toggle) { consume(Action::MouseToggle); }
+        if (mouseMode) {
+            // A is the mouse button: it must not also confirm the focused row.
+            leftClick = values[(size_t)Action::Confirm];
+            rightClick = false;
+            values[(size_t)Action::Confirm] = false;
+        }
+        effectiveMouse.enabled = mouseMode;
+        effectiveMouse.autoHide = false;
+    }
+    else {
+        // Volume and mute are not navigation: they must not hide the cursor.
+        navigationActivity = focusNavigation && (values[(size_t)Action::Up] || values[(size_t)Action::Down] ||
+            values[(size_t)Action::Left] || values[(size_t)Action::Right] ||
+            values[(size_t)Action::Confirm] || values[(size_t)Action::Back] ||
+            values[(size_t)Action::Alt] || values[(size_t)Action::Favorite] ||
+            values[(size_t)Action::Menu] || values[(size_t)Action::StepDown] ||
+            values[(size_t)Action::StepUp]);
+    }
     virtualMouse.update(deltaTime, rightX, rightY, leftY, leftClick, rightClick,
         navigationActivity, effectiveMouse);
 
     for (size_t i = 0; i < values.size(); ++i) {
         set(static_cast<Action>(i), values[i], deltaTime);
     }
+}
+
+void ControllerInput::setMouseMode(bool value) {
+    if (value == mouseMode) { return; }
+    mouseMode = value;
+    mouseIdle = 0.0f;
+    if (value) { virtualMouse.activate(); }
+    else { virtualMouse.deactivate(); }
 }
 
 bool ControllerInput::pressed(Action action) const {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <interfaces/radio.h>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,12 @@ public:
     // WFM only.
     bool stereo() const;
     void setStereo(bool enabled) const;
+    // WFM only: RDS decoding and what it received so far.
+    bool rds() const;
+    void setRds(bool enabled) const;
+    RadioRdsInfo rdsInfo() const;
+    void resetRds() const;
+    void setRdsOverlay(bool enabled) const;
 
 private:
     std::string interfaceName;

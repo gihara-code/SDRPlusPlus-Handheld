@@ -326,8 +326,87 @@ int main() {
     advanceFrame();
     handheldOnly.update(0.016f, 0.18f, config);
 
+    // L1/L2 walk the memories; volume belongs to the system's buttons.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.pressed(handheld::Action::MemoryPrevious));
+    assert(!handheldOnly.down(handheld::Action::VolumeUp));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] = GLFW_RELEASE;
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] = 1.0f;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.pressed(handheld::Action::MemoryNext));
+    assert(!handheldOnly.down(handheld::Action::VolumeDown));
+    resetGamepad();
+    handheldOnly.update(0.016f, 0.18f, config);
+
+    // R3 turns the mouse on: the right stick moves the cursor instead of
+    // fine-tuning, and A clicks without confirming the focused row.
+    auto pressR3 = [&]() {
+        fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_PRESS;
+        handheldOnly.update(0.016f, 0.18f, config);
+        fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] = GLFW_RELEASE;
+        handheldOnly.update(0.016f, 0.18f, config);
+    };
+    pressR3();
+    assert(handheldOnly.mouseModeActive() && handheldOnly.virtualMouseActive());
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = 1.0f;
+    handheldOnly.update(0.1f, 0.18f, config);
+    assert(handheldOnly.fineTuneAxis() == 0.0f);
+    fakeGamepad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X] = 0.0f;
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(io.MouseDown[ImGuiMouseButton_Left]);
+    assert(!handheldOnly.pressed(handheld::Action::Confirm));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_A] = GLFW_RELEASE;
+    handheldOnly.update(0.016f, 0.18f, config);
+    advanceFrame();
+    assert(!io.MouseDown[ImGuiMouseButton_Left]);
+
+    // B turns it off and does nothing else, even while still held.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_B] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(!handheldOnly.mouseModeActive() && !handheldOnly.virtualMouseActive());
+    assert(!handheldOnly.pressed(handheld::Action::Back));
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(!handheldOnly.pressed(handheld::Action::Back) && !handheldOnly.down(handheld::Action::Back));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_B] = GLFW_RELEASE;
+    handheldOnly.update(0.016f, 0.18f, config);
+    // The next B press is an ordinary Back.
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_B] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.pressed(handheld::Action::Back));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_B] = GLFW_RELEASE;
+    handheldOnly.update(0.016f, 0.18f, config);
+
+    // gptokeyb's F12 (R3) and the D-pad: on, then off without moving focus.
+    io.AddKeyEvent(ImGuiKey_F12, true);
+    advanceFrame();
+    handheldOnly.update(0.016f, 0.18f, config);
+    io.AddKeyEvent(ImGuiKey_F12, false);
+    advanceFrame();
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(handheldOnly.mouseModeActive());
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = GLFW_PRESS;
+    handheldOnly.update(0.016f, 0.18f, config);
+    assert(!handheldOnly.mouseModeActive());
+    assert(!handheldOnly.pressed(handheld::Action::Down));
+    fakeGamepad.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] = GLFW_RELEASE;
+    handheldOnly.update(0.016f, 0.18f, config);
+
+    // Five seconds without use turn it off; R3 again also does.
+    pressR3();
+    assert(handheldOnly.mouseModeActive());
+    for (int i = 0; i < 10; ++i) { handheldOnly.update(0.4f, 0.18f, config); }
+    assert(handheldOnly.mouseModeActive());
+    for (int i = 0; i < 3; ++i) { handheldOnly.update(0.4f, 0.18f, config); }
+    assert(!handheldOnly.mouseModeActive());
+    pressR3();
+    pressR3();
+    assert(!handheldOnly.mouseModeActive());
+
     ImGui::EndFrame();
     ImGui::DestroyContext();
-    std::puts("PASS: virtual mouse, R2/R1 clicks with reveal, L1/L2 volume, Start long-press, merged gptokeyb input, handheld-only R1/R2 seek and right stick");
+    std::puts("PASS: virtual mouse, R2/R1 clicks with reveal, L1/L2 volume, Start long-press, merged gptokeyb input, handheld-only R1/R2 seek, L1/L2 memories, right stick, R3 mouse (A click, B/D-pad/idle off)");
     return 0;
 }

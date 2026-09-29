@@ -9,6 +9,7 @@
 #include <dsp/digital/differential_decoder.h>
 #include <gui/widgets/symbol_diagram.h>
 #include <fstream>
+#include <interfaces/radio.h>
 #include <rds.h>
 
 namespace demod {
@@ -136,6 +137,29 @@ namespace demod {
 
         bool getStereo() { return _stereo; }
 
+        bool getRDS() { return _rds; }
+
+        void setRDS(bool rds) {
+            _rds = rds;
+            demod.setRDSOut(_rds);
+            _config->acquire();
+            _config->conf[name][getName()]["rds"] = _rds;
+            _config->release(true);
+        }
+
+        void resetRDS() { rdsDecode.reset(); }
+
+        // The handheld frontend shows RDS itself.
+        void setRDSOverlay(bool enabled) { rdsOverlay = enabled; }
+
+        void getRDSInfo(RadioRdsInfo& info) {
+            info = RadioRdsInfo();
+            if (!_rds) { return; }
+            if (rdsDecode.PSNameComplete()) { info.name = rds::RDSDecoder::toUtf8(rdsDecode.getPSName()); }
+            if (rdsDecode.radioTextValid()) { info.text = rds::RDSDecoder::toUtf8(rdsDecode.getRadioText()); }
+            if (rdsDecode.programTypeValid()) { info.programType = (int)rdsDecode.getProgramType(); }
+        }
+
         void setStereo(bool stereo) {
             _stereo = stereo;
             demod.setStereo(_stereo);
@@ -149,7 +173,7 @@ namespace demod {
 
         static void fftRedraw(ImGui::WaterFall::FFTRedrawArgs args, void* ctx) {
             WFM* _this = (WFM*)ctx;
-            if (!_this->_rds) { return; }
+            if (!_this->_rds || !_this->rdsOverlay) { return; }
 
             // Generate string depending on RDS mode
             char buf[256];
@@ -202,6 +226,7 @@ namespace demod {
         bool _stereo = false;
         bool _lowPass = true;
         bool _rds = false;
+        bool rdsOverlay = true;
         float muGain = 0.01;
         float omegaGain = (0.01*0.01)/4.0;
 

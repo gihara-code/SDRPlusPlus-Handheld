@@ -30,6 +30,11 @@ public:
     double getTunedFrequency() const;
     std::string getSelectedVFO() const;
     void tuneTo(double frequency);
+    // Level range (dB) of the spectrum and waterfall, as the Min/Max sliders
+    // set it; saved in the config.
+    float getFFTMin() const { return fftMin; }
+    float getFFTMax() const { return fftMax; }
+    void setFFTRange(float min, float max);
 
     bool lockWaterfallControls = false;
     bool playButtonLocked = false;

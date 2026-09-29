@@ -98,4 +98,20 @@ void SourceControls::setBiasT(bool value) const {
     if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_BIAS_T, &value, nullptr); }
 }
 
+std::vector<std::string> SourceControls::devices() const {
+    std::vector<std::string> names;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_DEVICES, nullptr, &names); }
+    return names;
+}
+
+int SourceControls::device() const {
+    int value = -1;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_DEVICE, nullptr, &value); }
+    return value;
+}
+
+void SourceControls::setDevice(int index) const {
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_DEVICE, &index, nullptr); }
+}
+
 }

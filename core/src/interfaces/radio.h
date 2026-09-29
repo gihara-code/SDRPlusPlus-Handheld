@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 // Stable communication contract shared by the core UI and the radio module.
 // Keep command values append-only because modules are loaded dynamically.
 enum {
@@ -19,6 +21,24 @@ enum {
     // WFM stereo decoding (bool). Ignored by the other demodulators.
     RADIO_IFACE_CMD_GET_STEREO,
     RADIO_IFACE_CMD_SET_STEREO,
+    // WFM RDS decoding (bool) and what it received (RadioRdsInfo). Ignored
+    // by the other demodulators.
+    RADIO_IFACE_CMD_GET_RDS,
+    RADIO_IFACE_CMD_SET_RDS,
+    RADIO_IFACE_CMD_GET_RDS_INFO,
+    // Forget the previous station's RDS data after a retune (no argument).
+    RADIO_IFACE_CMD_RESET_RDS,
+    // Whether the demodulator draws its own RDS box on the spectrum (bool).
+    RADIO_IFACE_CMD_SET_RDS_OVERLAY,
+};
+
+struct RadioRdsInfo {
+    // Station name (PS), only once all of it arrived after a retune.
+    std::string name;
+    // Radiotext, possibly still filling in.
+    std::string text;
+    // Programme type code (0-31), -1 if none.
+    int programType = -1;
 };
 
 enum {

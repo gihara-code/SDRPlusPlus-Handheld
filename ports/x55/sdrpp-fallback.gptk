@@ -1,16 +1,12 @@
-# Fallback X55 mapping, for firmwares where GLFW does not expose the pad.
+# Fallback X55 mapping, for firmwares where SDR++ finds no native pad.
 # Enable it with GPTK_PROFILE=fallback in sdrpp-x55/controls.cfg.
-# gptokeyb then emulates the same scheme with an OS mouse and keyboard:
-# right stick moves the mouse, R2 = left click, R1 = right click.
-# The left stick acts like the D-pad (tune left/right, step up/down).
+# gptokeyb then sends keys for the same actions. The left stick acts like the
+# D-pad (tune left/right, step up/down); fine tuning, zoom by stick and the
+# virtual mouse need the native pad.
 left_analog_up = up
 left_analog_down = down
 left_analog_left = left
 left_analog_right = right
-right_analog_up = mouse_movement_up
-right_analog_down = mouse_movement_down
-right_analog_left = mouse_movement_left
-right_analog_right = mouse_movement_right
 up = up
 down = down
 left = left
@@ -21,16 +17,17 @@ x = x
 y = p
 start = m
 back = f1
-l1 = equals
-l2 = minus
-r2 = mouse_left
-r1 = mouse_right
-l3 = f12
-r3 = f12
+l1 = f7
+l2 = f8
+r1 = f5
+r2 = f6
+l3 = f9
+r3 = f9
+right_analog_up = f10
+right_analog_down = f10
+right_analog_left = f10
+right_analog_right = f10
 deadzone_mode = scaled_radial
 deadzone = 2000
 deadzone_scale = 6
 deadzone_delay = 16
-mouse_scale = 8192
-mouse_slow_scale = 25
-dpad_mouse_step = 4

@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <thread>
 #include "jitter_fifo.h"
+#include <interfaces/audio_output.h>
+#include <vector>
 
 #define CONCAT(a, b) ((std::string(a) + b).c_str())
 
@@ -26,6 +28,10 @@ SDRPP_MOD_INFO{
 };
 
 ConfigManager config;
+
+class AudioSink;
+// Live sinks, for the module interface (UI thread only).
+std::vector<AudioSink*> audioSinks;
 
 class AudioSink : SinkManager::Sink {
 public:
@@ -71,10 +77,29 @@ public:
             }
         }
         selectByName(device);
+        audioSinks.push_back(this);
     }
 
     ~AudioSink() {
+        audioSinks.erase(std::remove(audioSinks.begin(), audioSinks.end(), this), audioSinks.end());
         stop();
+    }
+
+    std::vector<std::string> deviceNames() const {
+        std::vector<std::string> names;
+        for (const auto& info : devList) { names.push_back(info.name); }
+        return names;
+    }
+
+    int deviceIndex() const { return devList.empty() ? -1 : devId; }
+
+    // Same as choosing the device in the menu.
+    void chooseDevice(int id) {
+        if (id < 0 || id >= (int)devList.size()) { return; }
+        selectById(id);
+        config.acquire();
+        config.conf[_streamName]["device"] = devList[id].name;
+        config.release(true);
     }
 
     void start() {
@@ -364,9 +389,11 @@ public:
         provider.ctx = this;
 
         sigpath::sinkManager.registerSinkProvider("Audio", provider);
+        core::modComManager.registerInterface("audio_sink", name, moduleInterfaceHandler, this);
     }
 
     ~AudioSinkModule() {
+        core::modComManager.unregisterInterface(name);
         // Unregister sink, this will automatically stop and delete all instances of the audio sink
         sigpath::sinkManager.unregisterSinkProvider("Audio");
     }
@@ -386,6 +413,15 @@ public:
     }
 
 private:
+    // Acts on the first sink: SDR++ has one audio stream (the radio).
+    static void moduleInterfaceHandler(int code, void* in, void* out, void* ctx) {
+        if (audioSinks.empty()) { return; }
+        AudioSink* sink = audioSinks.front();
+        if (code == AUDIO_OUTPUT_IFACE_GET_DEVICES && out) { *(std::vector<std::string>*)out = sink->deviceNames(); }
+        else if (code == AUDIO_OUTPUT_IFACE_GET_DEVICE && out) { *(int*)out = sink->deviceIndex(); }
+        else if (code == AUDIO_OUTPUT_IFACE_SET_DEVICE && in) { sink->chooseDevice(*(int*)in); }
+    }
+
     static SinkManager::Sink* create_sink(SinkManager::Stream* stream, std::string streamName, void* ctx) {
         return (SinkManager::Sink*)(new AudioSink(stream, streamName));
     }

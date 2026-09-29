@@ -46,6 +46,15 @@ struct GamepadMapping {
     // left and right trigger.
     std::array<Input, 15> buttons;
     std::array<Axis, 6> axes;
+
+    // A stick maps to a full axis ("leftx:a0"); pads without sticks leave
+    // them out or put the D-pad there.
+    bool hasSticks() const {
+        for (int i = 0; i < 4; ++i) {
+            if (axes[i].full.type == 'a' && !axes[i].full.half) { return true; }
+        }
+        return false;
+    }
 };
 
 // False for other platforms and lines without any usable element.

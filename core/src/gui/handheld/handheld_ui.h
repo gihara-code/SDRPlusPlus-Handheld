@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_output_controls.h"
 #include "controller_input.h"
 #include "handheld_widgets.h"
 #include "radio_controls.h"
@@ -40,6 +41,9 @@ private:
         Settings,
         ExitConfirm,
         BiasTConfirm,
+        // Pickers opened from Source and Audio.
+        Devices,
+        AudioDevices,
         Count
     };
 
@@ -67,6 +71,8 @@ private:
     // Logs the display size and layout whenever it changes, and the frame
     // rate and CPU load once a minute, for reports from real devices.
     void logDisplayAndLoad();
+    // One-time changes for settings saved by an older version (handheld only).
+    void migrateSettings();
     template <typename T>
     void saveSetting(const char* name, T value);
 
@@ -97,6 +103,19 @@ private:
     // right stick Y zooms the spectrum around the tuned channel.
     void fineTune(int count);
     void zoomSpectrum(float amount);
+    // Handheld only: L1/L2 walk the memories of the list chosen in
+    // Memories, by frequency, wrapping at the ends.
+    void stepMemory(int direction);
+    // Stops the receiver if needed, switches dongle and restarts it.
+    void chooseDevice(int index);
+    // RDS: resets the decoder after a retune and hides the radio module's own
+    // box on the spectrum. SDRPP_HANDHELD_FAKE_RDS="NAME|text" (screenshots)
+    // stands in for received data.
+    void updateRds();
+    RadioRdsInfo rdsInfo() const;
+    bool rdsShown() const;
+    void setRds(bool value);
+    void drawRdsLine(const handheld::widgets::Layout& layout, ImVec2 min, ImVec2 max);
     void changeVolume(int direction);
     void toggleMute();
     void showToast(const std::string& message);
@@ -142,6 +161,8 @@ private:
     Panel settingsPanel();
     Panel exitPanel();
     Panel biasTPanel();
+    Panel devicesPanel();
+    Panel audioDevicesPanel();
     std::vector<handheld::widgets::Hint> mainHints() const;
 
     // Drawing.
@@ -158,13 +179,29 @@ private:
     handheld::ControllerInput input;
     handheld::RadioControls radio;
     handheld::SourceControls sourceControls;
+    handheld::AudioOutputControls audioOutput;
+    // Device lists, read when their menu opens (a scan is slow).
+    std::vector<std::string> deviceNames;
+    std::vector<std::string> audioDeviceNames;
     Screen screen = Screen::Main;
     std::array<int, (size_t)Screen::Count> selections{};
     std::array<Screen, (size_t)Screen::Count> backTargets{};
     bool scrollToSelection = true;
     bool enabled = false;
-    // No desktop frontend and no virtual mouse (see handheldOnly in core.cpp).
+    // --handheld-only (every port): no desktop frontend; R3 turns the
+    // virtual mouse on and off.
     bool handheldOnly = false;
+    // The pad has analog sticks (its SDL mapping maps them): their hints and
+    // the deadzone setting are shown only then.
+    bool hasSticks = false;
+    // Select was combined with up/down (zoom), so its release does not mute.
+    bool muteChordUsed = false;
+    double menuScrollAccumulator = 0.0;
+    bool lastMouseMode = false;
+    // SDRPP_HANDHELD_SCREEN=mouse: stays on for the screenshot.
+    bool keepMouseMode = false;
+    // Settings format of the running config (handheldConfigVersion).
+    int configVersion = 0;
     // Handheld-only ports: HOLD START shows the spectrum alone, full screen.
     bool spectrumOnly = false;
     bool basicMode = true;
@@ -189,6 +226,12 @@ private:
     bool hfDirectSampling = false;
     // Stereo on FM bands (off on slow handhelds, see core.cpp).
     bool fmStereo = true;
+    // RDS on FM bands.
+    bool fmRds = true;
+    double rdsFrequency = 0.0;
+    int rdsOverlayApplied = -1;
+    std::string fakeRdsName;
+    std::string fakeRdsText;
     // Choice shown for each group row of the Bands menu.
     std::map<std::string, int> bandGroupChoice;
     double analogTuneAccumulator = 0.0;

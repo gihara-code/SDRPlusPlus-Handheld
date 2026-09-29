@@ -344,6 +344,8 @@ private:
             delete selectedDemod;
         }
         selectedDemod = demod;
+        // "demod" is the parameter here: name the namespace from the top.
+        if (selectedDemodID == RADIO_DEMOD_WFM) { ((::demod::WFM*)selectedDemod)->setRDSOverlay(rdsOverlay); }
 
         // Give the demodulator the most recent audio SR
         selectedDemod->AFSampRateChanged(audioSampleRate);
@@ -670,6 +672,27 @@ private:
             config.conf[_this->name][_this->selectedDemod->getName()]["stereo"] = stereo;
             config.release(true);
         }
+        else if (code == RADIO_IFACE_CMD_GET_RDS && out) {
+            bool* _out = (bool*)out;
+            *_out = false;
+            if (_this->selectedDemodID == RADIO_DEMOD_WFM) { *_out = ((demod::WFM*)_this->selectedDemod)->getRDS(); }
+        }
+        else if (code == RADIO_IFACE_CMD_SET_RDS && in && _this->selectedDemodID == RADIO_DEMOD_WFM) {
+            ((demod::WFM*)_this->selectedDemod)->setRDS(*(bool*)in);
+        }
+        else if (code == RADIO_IFACE_CMD_GET_RDS_INFO && out) {
+            RadioRdsInfo* info = (RadioRdsInfo*)out;
+            *info = RadioRdsInfo();
+            if (_this->selectedDemodID == RADIO_DEMOD_WFM) { ((demod::WFM*)_this->selectedDemod)->getRDSInfo(*info); }
+        }
+        else if (code == RADIO_IFACE_CMD_RESET_RDS && _this->selectedDemodID == RADIO_DEMOD_WFM) {
+            ((demod::WFM*)_this->selectedDemod)->resetRDS();
+        }
+        else if (code == RADIO_IFACE_CMD_SET_RDS_OVERLAY && in) {
+            // Remembered for WFM demodulators created later.
+            _this->rdsOverlay = *(bool*)in;
+            if (_this->selectedDemodID == RADIO_DEMOD_WFM) { ((demod::WFM*)_this->selectedDemod)->setRDSOverlay(_this->rdsOverlay); }
+        }
         else {
             return;
         }
@@ -738,4 +761,6 @@ private:
     const double MAX_SQUELCH = 0.0;
 
     bool enabled = true;
+    // Cleared by the handheld frontend, which shows RDS itself.
+    bool rdsOverlay = true;
 };

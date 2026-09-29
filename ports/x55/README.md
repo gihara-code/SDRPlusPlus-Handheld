@@ -1,11 +1,12 @@
-# SDR++ X55 — Handheld UI experimental 0.6
+# SDR++ X55 — Handheld UI experimental 0.8
 
-Porte inicial do SDR++ 1.1.0 para Powkiddy X55 (ARM64, 1280×720), ROCKNIX
-e PortMaster. Base: commit `052167962dbf9adc2a02825f2f428e7613255d50`.
+Porte do SDR++ 1.1.0 para Powkiddy X55 (ARM64, 1280×720), ROCKNIX e
+PortMaster. Base: commit `052167962dbf9adc2a02825f2f428e7613255d50`.
 
-Inclui RTL-SDR USB, Radio (AM/FM/SSB etc.), saída de áudio RtAudio/ALSA,
-bandas, memórias, scanner e uma interface ImGui própria para uso por gamepad. A UI
-desktop original continua disponível com `--desktop`.
+Inclui RTL-SDR USB, Radio (AM/FM/SSB etc.) com RDS, saída de áudio
+RtAudio/ALSA, bandas, memórias, scanner e uma interface própria para uso só
+com os controles, a mesma do porte R35S/R36S. A interface desktop original
+do SDR++ não faz parte do pacote desde a 0.8.
 O launcher usa o runtime Westonpack do PortMaster.
 
 ## Instalar no cartão
@@ -15,51 +16,52 @@ O launcher usa o runtime Westonpack do PortMaster.
 2. Use uma instalação atualizada do PortMaster. Na primeira execução, a rede
    pode ser necessária para baixar `weston_pkg_0.2.squashfs`.
 3. Conecte o RTL-SDR na porta USB host/OTG e abra **SDR++ X55** no menu Ports.
-4. O receptor inicia automaticamente. Abra **Source** no menu caso queira trocar
-   o dispositivo; para FM comercial, use Menu → Bands → FM Broadcast.
+4. O receptor inicia automaticamente. Com vários dongles, escolha em
+   Menu → Source → Device; para FM comercial, use Menu → Bands → FM Broadcast.
 
 O pacote usa a pasta `sdrpp-x55`, separada de instalações chamadas `sdrpp`.
 As configurações são salvas em `sdrpp-x55/conf/`. Atualizações devem preservar
 essa pasta. O arquivo `config.default.json` só é copiado na primeira execução.
 Os valores iniciais são 1280×720, escala 100%, FFT de 8192 pontos e 15 atualizações/s.
 
-## Controles da Handheld UI
+## Controles
 
-A interface usada é a salva em `conf/config.json` (`handheldUI`, ativada na
-primeira execução). Para alternar entre Handheld e desktop:
-
-- **segure Start por 1 segundo**, em qualquer uma das duas interfaces;
-- ou, na Handheld, **Settings → Desktop UI**; no desktop, **Display →
-  Switch to Handheld UI**.
-
-A escolha é salva e vale na próxima inicialização. Ao atualizar de uma versão
-anterior, a primeira execução da 0.6 abre na Handheld uma única vez (até a 0.5
-o launcher forçava essa interface). Em uma instalação comum,
-`sdrpp --handheld` ou `sdrpp --desktop` forçam uma interface só naquela sessão.
+A partir da 0.8 todos os aparelhos usam a mesma interface Handheld e os
+mesmos controles; não há mais interface desktop nos pacotes.
 
 | Controle | Ação |
 |---|---|
-| Direcional esquerda/direita | Sintonizar ou alterar valor |
-| Direcional cima/baixo | Passo maior/menor na tela principal; navegar nos menus |
-| Analógico esquerdo X | Sintonização contínua com aceleração |
-| Analógico esquerdo Y | Rolar menus quando o mouse virtual estiver ativo |
-| Analógico direito | Mover o cursor virtual; ativa automaticamente o modo mouse |
-| R2 | Clique esquerdo do mouse virtual (segurar = arrastar) |
-| R1 | Clique direito do mouse virtual |
-| A | Abrir/confirmar pelo foco; volta ao modo foco se o cursor estiver ativo |
+| ◀ ▶ | Sintonizar (segurando, repete); nos menus, mudar o valor |
+| ▲ ▼ | Passo maior/menor na tela principal; navegar nos menus |
+| L1 / L2 | Memória anterior / próxima, na lista escolhida em Memories |
+| R1 / R2 | Seek: próxima estação acima / abaixo |
+| Select | Mute (ao soltar) |
+| Select + ▲ / ▼ | Zoom do espectro: aproxima / afasta (segurando, continua) |
+| A | Menu rápido de rádio; nos menus, confirmar |
 | B | Voltar; na tela principal, parar o scanner |
-| B + direcional cima/baixo | Seek: próxima estação acima/abaixo (tela principal) |
+| B + ▲ / ▼ | Seek (atalho alternativo) |
 | X | Próxima largura de filtro; no painel Scanner: salvar a frequência |
 | Y | Abrir Memories; em Memories, salvar a estação atual |
-| L1 / L2 | Aumentar/diminuir volume |
-| Select | Mute |
-| Start | Menu principal; segurar 1 s alterna Handheld/desktop |
+| Start | Menu principal; segurar 1 s: espectro em tela cheia (de novo para voltar) |
+| Volume | Botões de volume do aparelho (o do SDR++ fica em Menu → Audio) |
 | Atalho de saída do PortMaster | Encerrar (normalmente Select + Start) |
 
-Os cliques em R2/R1 só acontecem com o cursor visível: se ele estiver
-oculto, o primeiro toque apenas o mostra, e o clique vem no toque seguinte.
-Mouse virtual, volume, mute e o atalho de Start também funcionam na
-interface desktop; lá o direcional não oculta o cursor.
+Os analógicos são atalhos: tudo o que fazem também existe nos botões acima.
+
+| Analógico | Ação |
+|---|---|
+| Esquerdo ◀ ▶ | Sintonia contínua com aceleração |
+| Esquerdo ▲ ▼ | Rolar listas nos menus |
+| Direito ◀ ▶ | Sintonia fina, em décimos do passo |
+| Direito ▲ ▼ | Zoom contínuo do espectro |
+| R3 (clique do direito) | Liga/desliga o mouse virtual |
+
+**Mouse virtual:** R3 liga o cursor (indicador `MOUSE` na barra superior).
+O analógico direito move o cursor, A clica e segurar A arrasta: clicar no
+waterfall sintoniza aquele ponto; nos menus, escolhe a linha. R3 de novo, B,
+o direcional ou 5 s sem uso desligam o mouse. R1/R2 continuam fazendo seek.
+As dicas dos analógicos e as opções Stick deadzone e Tune sensitivity só
+aparecem quando o controle tem analógicos.
 
 ### Bandas
 
@@ -99,7 +101,7 @@ acima do ruído** e que é o mais forte entre os vizinhos, de modo que uma
 emissora forte não gera cópias nos canais ao lado. O pico DC do RTL-SDR fica
 sempre entre dois canais. O áudio fica mudo enquanto o scanner se move.
 
-- **Seek** (B + ▲/▼ na tela principal, ou Scanner → Seek up/down): vai à
+- **Seek** (R1/R2 ou B + ▲/▼ na tela principal, ou Scanner → Seek up/down): vai à
   próxima estação da banda naquela direção, dando a volta nas pontas; se não
   houver nenhuma, volta à frequência inicial.
 - **Scan** (Scanner → Scan): percorre a banda sem parar, fica em cada estação
@@ -120,48 +122,47 @@ aumente se ele pular estações com a FFT a menos de 15 quadros/s). Em
 
 ### Tela
 
-A tela principal, pensada para 1280×720, tem de cima para baixo:
+A tela principal tem de cima para baixo:
 
-- barra superior com modo, estado (RX/STOPPED), scanner, fonte, SNR e volume;
+- barra superior com modo, estado (RX/STOPPED), scanner, mouse, fonte, SNR e
+  volume;
 - frequência grande (MHz.kHz em destaque, Hz menores);
-- linha de informações com filtro, passo, banda, estéreo e, no Advanced, AGC/ganho
-  e squelch;
-- espectro e waterfall ocupando o restante (cerca de 60% da altura);
+- em FM com RDS, o nome da estação e o radiotexto rolando;
+- linha de informações com filtro, passo, banda, estéreo e, no Advanced,
+  AGC/ganho e squelch;
+- espectro e waterfall ocupando o restante;
 - barra de dicas com os botões da tela atual.
 
 Os menus abrem como um **painel lateral à direita**, sobre o espectro, sem
 esconder a frequência. Em cada linha, ◀ ▶ indicam que o valor muda com o
-direcional; com o mouse, clicar nas setas diminui/aumenta. Listas longas
-rolam acompanhando o foco. **Settings → UI scale** (75–150%) escala todos os
-textos e medidas juntos; o texto mínimo é de 24 px a 100%.
+direcional. Listas longas rolam acompanhando o foco. **Settings → UI scale**
+(75–150%) escala todos os textos e medidas juntos.
 
 O menu principal oferece Bands, Radio, Memories, Scanner, Source, Audio,
-Display, Settings, Receiver (start/stop), Desktop UI e Exit. Memories são as
-estações salvas no Frequency Manager real (Y salva; X duas vezes apaga),
-agrupadas por lista e em ordem de frequência. As preferências são persistidas
-em `conf/config.json`.
-O menu Radio traz banda (abre o menu Bands), demodulação, passo, filtro e,
-em WFM, estéreo e de-ênfase. Na tela principal, X percorre os filtros do modo
-em ciclo.
-Em **Settings → Menu detail**, Basic mantém só os controles essenciais;
-Advanced libera squelch, AGC, ganho RF, sample rate (o receptor reinicia
-sozinho após a escolha), correção PPM e bias-T do RTL-SDR. Ligar o bias-T pede
-confirmação, porque ele coloca 4,5 V na entrada da antena.
+Display, Settings, Receiver (start/stop) e Exit. Memories são as estações
+salvas no Frequency Manager (Y salva; X duas vezes apaga), agrupadas por lista
+e em ordem de frequência; em FM com RDS, a memória recebe o nome da estação
+(por exemplo `RADIO XYZ 101.7`). O menu Radio traz banda, demodulação, passo,
+filtro e, em WFM, estéreo, de-ênfase e RDS.
 
-A entrada alterna automaticamente entre três modos. O direcional e os botões
-de navegação restauram o foco lógico de gamepad; o analógico direito ativa o
-mouse virtual; mover um mouse físico entrega novamente o cursor ao mouse real.
-O cursor virtual funciona também diretamente sobre spectrum e waterfall. Ele
-some após três segundos parado por padrão, reaparecendo ao mover ou clicar.
-Em **Settings** é possível ligar/desligar o mouse virtual e ajustar
-sensibilidade, deadzone, aceleração, tamanho do cursor e ocultação automática.
-Essas opções também são persistidas em `conf/config.json`.
+**Source → Device** escolhe entre vários dongles RTL-SDR conectados (o
+receptor reinicia sozinho); **Audio → Output** escolhe a saída de som. Em
+**Settings → Menu detail**, Basic mantém só os controles essenciais; Advanced
+libera squelch, AGC, ganho RF, sample rate (o receptor reinicia sozinho),
+correção PPM e bias-T do RTL-SDR (ligar pede confirmação, porque coloca
+4,5 V na entrada da antena), e em Display o tamanho da FFT e a faixa de
+níveis (topo e piso, em dB) do espectro e do waterfall.
 
-O caminho principal lê o gamepad diretamente pelo GLFW. O `sdrpp.gptk`
-padrão só espelha botões como teclas de mesmo significado (caso o firmware
-esconda algum botão do GLFW) e fornece o atalho de saída; analógicos, R1/R2 e
-L3/R3 ficam só com o GLFW, para não sintonizar duas vezes nem clicar onde o
-cursor oculto estiver.
+**RDS:** ligado por padrão no FM (Menu → Radio → RDS). O nome aparece depois
+de chegar inteiro, alguns segundos após sintonizar, e só se a emissora
+transmite RDS e o sinal é bom. Os acentos do padrão RDS (á, ç, ã…) são
+convertidos.
+
+O SDR++ lê o gamepad diretamente, pelo GLFW ou, se o GLFW não o listar,
+direto de `/dev/input`. O `sdrpp.gptk` padrão só espelha botões como teclas
+de mesmo significado (L1/L2 = F7/F8, R1/R2 = F5/F6, R3 = F12) e fornece o
+atalho de saída; os analógicos ficam só com a leitura nativa, para não
+sintonizar duas vezes.
 
 O GLFW só trata um joystick como gamepad se tiver um mapeamento para ele, e
 não lê os mapeamentos SDL do PortMaster. Por isso o launcher copia o
@@ -172,11 +173,12 @@ bater, o mapeamento com o mesmo nome do controle. O GLFW 3.3 descarta sem
 aviso mapeamentos com os modificadores de saída do SDL (`+leftx:b5`), como o
 que o PortMaster gera para o `retrogame_joypad` do X55; nesse caso o próprio
 SDR++ aplica o mapeamento aos eixos e botões brutos. O `log.txt` registra o
-mapeamento usado e cada joystick encontrado:
+mapeamento usado, cada joystick encontrado e se há analógicos:
 
 ```text
 Handheld input: SDL mapping for "retrogame_joypad": <linha do gamecontrollerdb>
 Handheld input: joystick 0 "retrogame_joypad" GUID <guid>, 4 axes, 17 buttons, 0 hats, gamepad: yes (SDR++)
+Handheld input: analog sticks yes
 ```
 
 Se o controle não for reconhecido (`gamepad: NO MAPPING`, ou `native gamepad
@@ -186,24 +188,23 @@ not detected` e um aviso na tela), crie `sdrpp-x55/controls.cfg` com:
 GPTK_PROFILE=fallback
 ```
 
-O launcher passa a usar `sdrpp-fallback.gptk`: analógico direito como mouse
-do sistema, R2 clique esquerdo, R1 clique direito, analógico esquerdo como
-direcional.
+O launcher passa a usar `sdrpp-fallback.gptk`, que envia teclas para todas
+as ações; o analógico esquerdo vira direcional. Sintonia fina, zoom pelo
+analógico e o mouse virtual exigem o controle nativo.
 
 ## Estado da validação
 
 `smoke-result.json` no pacote registra a verificação executada durante o build.
 Ela usa o executável ARM64, Xvfb e llvmpipe a 1280×720, sem receptor e sem
-hardware de áudio. Confere as interfaces Handheld e desktop, os quatro módulos
-e a ausência de crash quando nenhum dispositivo de áudio está disponível.
+hardware de áudio. Confere a interface Handheld (e que `--desktop` não a
+deixa), a detecção de analógicos, os quatro módulos e a ausência de crash
+quando nenhum dispositivo de áudio está disponível.
 
-**A base 0.4 foi validada no X55 real:** inicialização pelo PortMaster,
-Westonpack/GL4ES, áudio sem cortes, receptores RTL-SDR genéricos e RTL-SDR Blog
-V4. Ela está preservada em `backups/x55/sdrpp-x55-stable-0.4/` no repositório.
-**Ainda pendente (0.5 e 0.6):** validar no aparelho o mouse virtual com
-R2/R1, o mapeamento do gamepad com o novo `sdrpp.gptk`, a alternância
-Handheld/desktop, a legibilidade da UI e o scanner. A configuração de FFT é um
-ponto de partida, não uma medição de desempenho.
+**Validado no X55 real:** a base 0.4 (PortMaster, Westonpack/GL4ES, áudio,
+RTL-SDR genéricos e Blog V4) e a 0.6 (mouse virtual pelos analógicos,
+recepção), preservadas em `backups/x55/`. **Ainda a testar (0.8):** os novos
+controles (L1/L2 memórias, Select + ▲▼ zoom, R3 mouse), RDS, Source → Device,
+Audio → Output e a ausência da interface desktop.
 
 O pacote usa librtlsdr 2.0.3, com suporte ao RTL-SDR Blog V4 e liberação
 automática do driver DVB quando possível. O driver anterior, librtlsdr 0.6.0,
@@ -220,7 +221,7 @@ O pacote usa bibliotecas do firmware para glibc, libstdc++, ALSA e a pilha gráf
 Veja `build-info.json` para as versões compiladas e os símbolos glibc exigidos.
 
 Se voltar ao menu, consulte `sdrpp-x55/log.txt`. Se a interface abrir sem som,
-verifique o dispositivo no menu Sinks. Se o receptor não aparecer, confira
+verifique o dispositivo em Menu → Audio → Output. Se o receptor não aparecer, confira
 USB, alimentação e eventual ocupação pelo driver DVB do firmware.
 
 O modo gráfico padrão é `headless noop kiosk crusty_glx_gl4es`. Westonpack
@@ -252,11 +253,13 @@ Saídas em `build-x55/`: `cmake/`, `package/`, logs, `dependencies.txt`,
 `dist/sdrpp-x55-source.tar.gz` contém o código correspondente e os scripts.
 
 Depois de empacotar, `bash ports/x55/build.sh screenshots` abre o binário
-ARM64 no Xvfb uma vez por tela da Handheld UI, a 100% e 150%, e grava
-`build-x55/screenshots/<tela>-<escala>.png`. A variável
-`SDRPP_HANDHELD_SCREEN` (`menu`, `bands`, `radio`, `memories`, `scanner`, `source`,
-`audio`, `display`, `settings`, `exit`, `quick`) abre uma tela direto na
-inicialização e serve também para depuração.
+ARM64 no Xvfb uma vez por tela da Handheld UI, a 100% e 150%, com uma
+estação RDS simulada, e grava `build-x55/screenshots/<tela>-<escala>.png`. A
+variável `SDRPP_HANDHELD_SCREEN` (`menu`, `bands`, `radio`, `memories`,
+`scanner`, `source`, `audio`, `display`, `settings`, `exit`, `quick`, `biast`,
+`devices`, `audiodevices`, `spectrum`, `mouse`) abre uma tela direto na
+inicialização, e `SDRPP_HANDHELD_FAKE_RDS="NOME|texto"` simula o RDS; servem
+também para depuração.
 
 Para usar outra imagem compatível, defina `SDRPP_BUILDER_IMAGE`. Uma receita
 para reconstruir o ambiente está em `ports/x55/Dockerfile`:
@@ -283,7 +286,7 @@ da imagem local original. O build registra o ID efetivamente usado.
 - Loader OpenGL do ImGui compatível com GL4ES preloaded e contextos OpenGL 2.1.
 - Scripts de build, pacote, controles e configuração específicos do X55.
 
-### 0.6 (em desenvolvimento)
+### 0.6 (estável, tag `x55-stable-0.6`)
 
 - Cliques do mouse virtual em R2/R1, volume em L1/L2, Start longo alterna a
   interface; gamepad e mouse virtual também na interface desktop.
@@ -312,10 +315,28 @@ da imagem local original. O build registra o ID efetivamente usado.
   áudio mudo em movimento; testes unitários com receptor simulado
   (`test_scanner.cpp`). A banda salva é aplicada na primeira execução.
 
-### 0.7 (em desenvolvimento, código compartilhado com o R35S/R36S)
+### 0.8 (em desenvolvimento): interface única
+
+- Sem interface desktop: o launcher passa `--handheld-only`, como no
+  R35S/R36S. Mesmos menus (Basic/Advanced) e controles em todos os aparelhos.
+- L1/L2 percorrem as memórias; o volume fica com os botões do aparelho e o
+  do SDR++ passa a 100% (uma vez, em instalações anteriores).
+- Select + ▲/▼ faz zoom do espectro; Select sozinho é mute ao soltar.
+- R3 liga o mouse virtual sob demanda (A clica); analógicos são atalhos
+  opcionais, e suas dicas só aparecem quando o controle os tem.
+- RDS no FM: nome da estação e radiotexto na tela, opção no menu Radio,
+  memórias com o nome da estação; acentos do padrão RDS convertidos.
+- Source → Device (vários dongles), Audio → Output e, em Display
+  (Advanced), tamanho da FFT e faixa de níveis: o que antes exigia o desktop.
+- Correção: o dongle salvo agora é o aberto ao reiniciar (antes o primeiro
+  da lista podia ser usado).
+- gptokeyb: L1/L2 = F7/F8, R1/R2 = F5/F6, R3 = F12 (antes R1/R2 enviavam F11,
+  a tecla de tela cheia).
+
+### 0.7 (código compartilhado com o R35S/R36S, tag `r36s-0.7`)
 
 - O porte R35S/R36S (`ports/r36s/`) usa este mesmo executável; veja o README
-  dele. O X55 continua com interface desktop e mouse virtual.
+  dele.
 - Source (Advanced): correção PPM e bias-T com confirmação; trocar o sample
   rate reinicia o receptor sozinho em vez de pedir para pará-lo.
 - `log.txt` registra a resolução e o layout da interface e, a cada minuto,
