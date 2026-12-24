@@ -11,7 +11,8 @@ Em ordem de prioridade. Ao concluir ou descartar um item, registre em `decisions
 | 2 | Baseline do Air X | Sem medição; falta o endereço | benchmark | idem |
 | 6 | `volk_profile` por aparelho | Aparecem variantes `neon`, `neon_unroll`, `a_neon`; não se sabe se são as mais rápidas | build-engineer | CPU do processo |
 | 7 | Flags de build: LTO e depois PGO | Hoje só `-O3 -mcpu`; não testado | build-engineer | CPU, tamanho, tempo de build |
-| 8 | `atan2f` na demodulação FM | 2,6% das amostras. O limite do teste (1,6e-6 rad) reprova um atan2 polinomial | dsp-engineer | CPU; antes, definir o erro aceitável para aproximações (ex.: SNR do áudio demodulado) |
+| 8 | `atan2f` escalar (discriminador e PLL) | ~5,5% de um núcleo no R36S (`threads.md`); ganho provável 3-4 pontos; definir antes o erro aceitável; a VOLK 3.1.2 não tem atan2 NEON | dsp-engineer, reviewer | erro máx./RMS, separação estéreo, CPU da `BroadcastFM` |
+| 17 | `sinf`/`cosf` do PLL do piloto | ~3,4% de um núcleo; `sincosf` primeiro (risco baixo, 1-1,5 ponto); cálculo em lote depois (2-2,5 pontos) | dsp-engineer | saída idêntica ou quase; CPU |
 | 9 | Memória do caminho GLES | RSS ~300 MB contra ~200 MB no Westonpack; aparelhos de 1 GB | graphics-engineer | RSS |
 | 10 | Custo de desenho (polilinha do espectro, quadros redundantes) | `AddPolyline` 2,3%, `libmali` 5,6%; na versão antiga, 30 fps poupou ~11% de um núcleo | graphics-engineer | CPU, GPU, fps |
 | 11 | Governor `performance` do launcher GLES | Força CPU e GPU no máximo; consumo não medido | benchmark | falhas/min, temperatura, consumo na bateria |

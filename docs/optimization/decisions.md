@@ -3,6 +3,14 @@
 Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não repita o que já foi descartado.
 
 ## Adotado
+- **2026-12-24 - Filtro de canal do VFO dentro do reamostrador** (só FM larga: saída >= 200 kHz e taxa
+  intermediária <= 1,25x a de saída). Hipótese inicial: `RxVFO` cai de ~45% para ~33% de um núcleo no R36S (estimativa
+  pela contagem de operações: ~67M -> ~48M multiplicações/s). Métrica: CPU da thread. Resposta em frequência
+  igual à da cadeia anterior nos testes. De passagem: `FIR::setTaps` copiava memória sobreposta com `memcpy`
+  e corrompia o histórico ao mudar a largura (visto em SSB); agora usa `memmove`.
+  **Medido** no R36S (FM estéreo com RDS, FFT 2048, ~10 min): `RxVFO` 44,6 -> 36,0% de um núcleo; soma das
+  threads 166 -> 160,5%; temp. máx. 82,3 -> 81,9 °C; 1296 MHz em 52/52; 30 fps; 0 falhas de áudio.
+  Troca de largura do filtro testada depois no aparelho pelo usuário, sem problema relatado.
 - **2026-12-24 - Respeitar o `fftSize` salvo** (`display.cpp`) e SNR com bins largos (`waterfall.cpp`).
   Hipótese inicial: a thread da FFT cai de ~33% de um núcleo para poucos por cento e o RSS diminui. Métrica: CPU da
   thread e RSS no R36S. Revisão aprovada. Ressalva: com 2048, a busca/scanner pode parar em ruído com zoom e

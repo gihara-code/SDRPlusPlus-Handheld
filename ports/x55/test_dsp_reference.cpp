@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <dsp/channel/rx_vfo.h>
 #include <dsp/demod/broadcast_fm.h>
 #include <dsp/demod/quadrature.h>
 #include <dsp/filter/fir.h>
@@ -340,6 +341,118 @@ static void testTaps(dsp::tap<float>& audio, dsp::tap<complex_t>& pilot, double 
     compare("taps bandPass piloto", std::vector<complex_t>(pilot.taps, pilot.taps + pilot.size), ref, 2e-8, 3.5e-9);
 }
 
+// Cadeia do VFO com o filtro de canal dentro do polifasico: confere a saida com a referencia e que o
+// filtro foi (ou nao) absorvido como esperado.
+static void testChannelMerge(const std::string& name, double inRate, double outRate, double bandwidth, int predec, int interp,
+                             int decim, bool merged, unsigned int seed, double limMax, double limRms) {
+    std::vector<complex_t> in = noise<complex_t>(80000, seed);
+    dsp::multirate::RationalResampler<complex_t> resamp;
+    resamp.init(NULL, inRate, outRate);
+    resamp.setChannelFilter(bandwidth / 2.0, bandwidth / 20.0);
+    if (resamp.hasChannelFilter() != merged) {
+        printf("FAIL %s: filtro de canal %s\n", name.c_str(), merged ? "nao absorvido" : "absorvido");
+        failures++;
+        return;
+    }
+    auto out = inBlocks<complex_t, complex_t>(in, [&](int count, complex_t* i, complex_t* o) { return resamp.process(count, i, o); });
+
+    std::vector<cd> ref = wide(in.data(), in.size());
+    if (predec > 1) {
+        auto plan = dsp::multirate::decim::plans[(int)log2(predec) - 1];
+        for (unsigned int s = 0; s < plan.stageCount; s++) {
+            ref = refFir(ref, wide(plan.stages[s].taps, plan.stages[s].tapcount), plan.stages[s].decimation);
+        }
+    }
+    double midRate = inRate / predec;
+    double cutoff = merged ? bandwidth / 2.0 : std::min(inRate, outRate) / 2.0;
+    double trans = merged ? bandwidth / 20.0 : cutoff * 0.1;
+    std::vector<double> h = refLowPass(cutoff, trans, midRate * interp);
+    for (double& v : h) { v *= interp; }
+    compare(name, out, refResample(ref, h, interp, decim), limMax, limRms);
+}
+
+// Ganho (dB) para um tom complexo na entrada, medido na saida
+template <class F>
+static double toneGain(double inRate, double freq, F process) {
+    std::vector<complex_t> in(65536);
+    for (size_t i = 0; i < in.size(); i++) {
+        double a = 2.0 * PI * freq * (double)i / inRate;
+        in[i] = { (float)cos(a), (float)sin(a) };
+    }
+    auto out = inBlocks<complex_t, complex_t>(in, process);
+    double sum = 0.0;
+    size_t first = out.size() / 4;
+    for (size_t i = first; i < out.size(); i++) { sum += (double)out[i].re * out[i].re + (double)out[i].im * out[i].im; }
+    return 10.0 * log10(sum / (double)(out.size() - first) + 1e-30);
+}
+
+// VFO de FM larga (1.024 MS/s -> 250k, 200 kHz) contra a cadeia anterior (reamostrador + filtro de canal):
+// mesma resposta na faixa passante e rejeicao suficiente fora dela.
+static void testVfoResponse() {
+    const double inRate = 1024000.0;
+    dsp::channel::RxVFO vfo;
+    vfo.init(NULL, inRate, 250000.0, 200000.0, 0.0);
+    vfo.out.free();
+    dsp::tap<float> chan = dsp::taps::lowPass(100000.0, 10000.0, 250000.0);
+    static const double freqs[] = { 1000, 53000, -75000, 85000, 95000, 100000, 115000, 140000, -160000, 200000, 300000, -450000 };
+    for (double freq : freqs) {
+        dsp::multirate::RationalResampler<complex_t> resamp;
+        resamp.init(NULL, inRate, 250000.0);
+        dsp::filter::FIR<complex_t, float> fir;
+        fir.init(NULL, chan);
+        double before = toneGain(inRate, freq, [&](int count, complex_t* i, complex_t* o) {
+            int n = resamp.process(count, i, o);
+            fir.process(n, o, o);
+            return n;
+        });
+        vfo.reset();
+        double now = toneGain(inRate, freq, [&](int count, complex_t* i, complex_t* o) { return vfo.process(count, i, o); });
+        // Na faixa ate 95 kHz: igual a antes; alem de 110 kHz: pelo menos 70 dB de rejeicao
+        bool ok = fabs(freq) <= 100000 ? fabs(now - before) <= 0.05 : now <= -70.0;
+        printf("%-4s VFO WFM %8.0f Hz: antes %8.2f dB, agora %8.2f dB\n", ok ? "ok" : "FAIL", freq, before, now);
+        if (!ok) { failures++; }
+    }
+    dsp::taps::free(chan);
+}
+
+// Muda a largura com o sinal correndo: um tom dentro da faixa nao pode sofrer corte nem estalo
+static void testVfoRetune(const std::string& name, double outRate, double tone, std::vector<double> widths) {
+    const double inRate = 1024000.0;
+    dsp::channel::RxVFO vfo;
+    vfo.init(NULL, inRate, outRate, widths[0], 0.0);
+    vfo.out.free();
+    std::vector<complex_t> in(8192), block(16384);
+    double phase = 0.0, lo = 1e9, hi = 0.0, base = 0.0;
+    for (size_t w = 0; w < widths.size(); w++) {
+        vfo.setBandwidth(widths[w]);
+        double wlo = 1e9, whi = 0.0;
+        int first = -1, pos = 0;
+        for (int b = 0; b < 24; b++) {
+            for (auto& v : in) {
+                v = { (float)cos(phase), (float)sin(phase) };
+                phase = fmod(phase + 2.0 * PI * tone / inRate, 2.0 * PI);
+            }
+            int n = vfo.process(in.size(), in.data(), block.data());
+            if (!w && b < 8) { continue; } // transitorio inicial
+            for (int i = 0; i < n; i++) {
+                double mag = sqrt((double)block[i].re * block[i].re + (double)block[i].im * block[i].im);
+                if (base == 0.0) { base = mag; } // ganho do tom em regime
+                mag /= base;
+                lo = std::min(lo, mag);
+                hi = std::max(hi, mag);
+                wlo = std::min(wlo, mag);
+                whi = std::max(whi, mag);
+                if (first < 0 && fabs(mag - 1.0) > 0.03) { first = pos + i; }
+            }
+            pos += n;
+        }
+        if (first >= 0) { printf("     %s largura %.0f: %.4f a %.4f, desde a amostra %d\n", name.c_str(), widths[w], wlo, whi, first); }
+    }
+    bool ok = lo > 0.97 && hi < 1.03;
+    printf("%-4s %-34s modulo entre %.4f e %.4f\n", ok ? "ok" : "FAIL", name.c_str(), lo, hi);
+    if (!ok) { failures++; }
+}
+
 int main() {
     // Mesmos projetos de filtro de dsp::demod::BroadcastFM
     const double fs = 250000.0;
@@ -371,6 +484,17 @@ int main() {
     testRational<stereo_t>("racional stereo 250k->48k", 250000.0, 48000.0, 4, 96, 125, 80000, 42, 4.5e-7, 7e-8);
     // Caso do RDS: 7812.5 Hz apos o pre-decimador e arredondado para 7813, logo 5000/7813
     testRational<float>("racional float 250k->5k 5000/7813", 250000.0, 5000.0, 32, 5000, 7813, 200000, 43, 1.3e-7, 2.5e-8);
+
+    testChannelMerge("VFO WFM 1.024M->250k bw200k", 1024000.0, 250000.0, 200000.0, 4, 125, 128, true, 44, 4.5e-7, 5e-8);
+    testChannelMerge("VFO 2.4M->250k bw150k", 2400000.0, 250000.0, 150000.0, 8, 5, 6, true, 45, 4.5e-7, 5e-8);
+    testChannelMerge("VFO WFM bw240k", 1024000.0, 250000.0, 240000.0, 4, 125, 128, true, 46, 4.5e-7, 5e-8);
+    testChannelMerge("VFO 1.8M->250k, sem absorver", 1800000.0, 250000.0, 200000.0, 4, 5, 9, false, 47, 4.5e-7, 5e-8);
+    testChannelMerge("VFO 128k->250k, sem absorver", 128000.0, 250000.0, 200000.0, 1, 125, 64, false, 49, 6e-7, 9e-8);
+    testChannelMerge("VFO NFM, sem absorver", 1024000.0, 50000.0, 12500.0, 16, 25, 32, false, 48, 4.5e-7, 5e-8);
+    testVfoResponse();
+    testVfoRetune("troca de largura WFM", 250000.0, 10000.0, { 200000, 180000, 150000, 110000, 220000, 240000, 250000, 200000 });
+    testVfoRetune("troca de largura NFM", 50000.0, 1000.0, { 12500, 10000, 16000, 12500 });
+    testVfoRetune("troca de largura SSB", 24000.0, 500.0, { 2800, 2400, 3000, 2800 });
 
     testQuadrature(1.6e-6, 4e-7);
 

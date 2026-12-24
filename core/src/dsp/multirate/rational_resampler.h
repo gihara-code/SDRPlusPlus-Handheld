@@ -42,6 +42,30 @@ namespace dsp::multirate {
             base_type::init(in);
         }
 
+        // Passa-baixa que o chamador aplicaria na saida (0 = nenhum). Quando sai mais barato, o estagio
+        // polifasico passa a fazer esse filtro tambem: ver hasChannelFilter().
+        void setChannelFilter(double cutoff, double transWidth) {
+            assert(base_type::_block_init);
+            std::lock_guard<std::recursive_mutex> lck(base_type::ctrlMtx);
+            if (cutoff == _chanCutoff && transWidth == _chanTrans) { return; }
+            _chanCutoff = cutoff;
+            _chanTrans = transWidth;
+            if (mode != Mode::BOTH && mode != Mode::RESAMP_ONLY) { return; }
+
+            // So os taps do polifasico mudam: decimador, historico e fase ficam como estao
+            double bandwidth, width;
+            bool merge = designPolyphase(bandwidth, width);
+            if (!merge && !_chanMerged) { return; }
+            base_type::tempStop();
+            generatePolyphaseTaps(bandwidth, width);
+            resamp.setTaps(rtaps);
+            _chanMerged = merge;
+            base_type::tempStart();
+        }
+
+        // true: a saida ja esta filtrada como pedido em setChannelFilter
+        bool hasChannelFilter() const { return _chanMerged; }
+
         void reset() {
             assert(base_type::_block_init);
             std::lock_guard<std::recursive_mutex> lck(base_type::ctrlMtx);
@@ -118,6 +142,8 @@ namespace dsp::multirate {
         };
 
         void reconfigure() {
+            _chanMerged = false;
+
             // Calculate highest power-of-two decimation for the power decimator 
             int predecPower = std::min<int>(floor(log2(_inSamplerate / _outSamplerate)), PowerDecimator<T>::getMaxRatio());
             int predecRatio = std::min<int>(1 << predecPower, PowerDecimator<T>::getMaxRatio());
@@ -151,12 +177,11 @@ namespace dsp::multirate {
             }
 
             // Configure the polyphase resampler
-            double tapSamplerate = intSamplerate * (double)interp;
-            double tapBandwidth = std::min<double>(_inSamplerate, _outSamplerate) / 2.0;
-            double tapTransWidth = tapBandwidth * 0.1;
-            taps::free(rtaps);
-            rtaps = taps::lowPass(tapBandwidth, tapTransWidth, tapSamplerate);
-            for (int i = 0; i < rtaps.size; i++) { rtaps.taps[i] *= (float)interp; }
+            _interp = interp;
+            _tapSamplerate = intSamplerate * (double)interp;
+            double tapBandwidth, tapTransWidth;
+            _chanMerged = designPolyphase(tapBandwidth, tapTransWidth);
+            generatePolyphaseTaps(tapBandwidth, tapTransWidth);
             resamp.setRatio(interp, decim, rtaps);
 
             printf("[Resamp] predec: %d, interp: %d, decim: %d, inacc: %lf%%, taps: %d\n", predecRatio, interp, decim, error, rtaps.size);
@@ -164,11 +189,42 @@ namespace dsp::multirate {
             mode = useDecim ? Mode::BOTH : Mode::RESAMP_ONLY;
         }
         
+        static constexpr int MAX_MERGED_TAPS = 65536;
+
+        // Corte e transicao do estagio polifasico. true: inclui o filtro de canal
+        bool designPolyphase(double& bandwidth, double& transWidth) {
+            bandwidth = std::min<double>(_inSamplerate, _outSamplerate) / 2.0;
+            transWidth = bandwidth * 0.1;
+
+            // Um so filtro no lugar de polifasico + filtro de canal. So para saida larga (FM de radiodifusao), com
+            // taxa intermediaria proxima da de saida: ali o filtro unico custa bem menos, qualquer que seja a
+            // largura, e a decisao nao muda quando o usuario a ajusta. Nos modos estreitos o ganho seria nulo.
+            if (_chanCutoff <= 0 || _outSamplerate < 200000.0) { return false; }
+            // Interpolando, o polifasico precisa cortar em entrada/2 para rejeitar as imagens
+            if (_inSamplerate < _outSamplerate) { return false; }
+            if (_tapSamplerate / _interp > 1.25 * _outSamplerate) { return false; }
+            if (_chanCutoff > _outSamplerate / 2.0 || taps::estimateTapCount(_chanTrans, _tapSamplerate) > MAX_MERGED_TAPS) { return false; }
+            bandwidth = _chanCutoff;
+            transWidth = _chanTrans;
+            return true;
+        }
+
+        void generatePolyphaseTaps(double bandwidth, double transWidth) {
+            taps::free(rtaps);
+            rtaps = taps::lowPass(bandwidth, transWidth, _tapSamplerate);
+            for (int i = 0; i < rtaps.size; i++) { rtaps.taps[i] *= (float)_interp; }
+        }
+
         PowerDecimator<T> decim;
         PolyphaseResampler<T> resamp;
         tap<float> rtaps;
         double _inSamplerate;
         double _outSamplerate;
         Mode mode;
+        double _chanCutoff = 0;
+        double _chanTrans = 0;
+        bool _chanMerged = false;
+        int _interp = 1;
+        double _tapSamplerate = 0;
     };
 }

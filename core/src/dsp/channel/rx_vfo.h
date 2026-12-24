@@ -28,6 +28,7 @@ namespace dsp::channel {
             resamp.init(NULL, _inSamplerate, _outSamplerate);
             generateTaps();
             filter.init(NULL, ftaps);
+            updateResampFilter();
 
             base_type::init(in);
         }
@@ -54,6 +55,7 @@ namespace dsp::channel {
                 generateTaps();
                 filter.setTaps(ftaps);
             }
+            updateResampFilter();
             base_type::tempStart();
         }
 
@@ -67,6 +69,10 @@ namespace dsp::channel {
                 generateTaps();
                 filter.setTaps(ftaps);
             }
+            bool merged = resamp.hasChannelFilter();
+            updateResampFilter();
+            // O FIR ficou parado enquanto o reamostrador filtrava: descartar o historico antigo
+            if (merged && !resamp.hasChannelFilter()) { filter.reset(); }
         }
 
         void setOffset(double offset) {
@@ -88,12 +94,10 @@ namespace dsp::channel {
 
         inline int process(int count, const complex_t* in, complex_t* out) {
             xlator.process(count, in, out);
-            if (!filterNeeded) {
-                return resamp.process(count, out, out);
-            }
+            // O mutex cobre os dois estagios: setBandwidth troca os taps de qualquer um deles
+            std::lock_guard<std::mutex> lck(filterMtx);
             count = resamp.process(count, out, out);
-            {
-                std::lock_guard<std::mutex> lck(filterMtx);
+            if (filterNeeded && !resamp.hasChannelFilter()) {
                 filter.process(count, out, out);
             }
             return count;
@@ -118,6 +122,12 @@ namespace dsp::channel {
             taps::free(ftaps);
             double filterWidth = _bandwidth / 2.0;
             ftaps = taps::lowPass(filterWidth, filterWidth * 0.1, _outSamplerate);
+        }
+
+        // Mesmo projeto de generateTaps, oferecido ao reamostrador
+        void updateResampFilter() {
+            double filterWidth = filterNeeded ? _bandwidth / 2.0 : 0.0;
+            resamp.setChannelFilter(filterWidth, filterWidth * 0.1);
         }
 
         FrequencyXlator xlator;

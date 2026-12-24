@@ -112,3 +112,21 @@ As medições do R36S acima usavam, na prática, FFT de **65536** pontos, e não
 ### Depois da correção do tamanho da FFT (FFT 2048, ~14 min, 0 falhas de áudio)
 `Handler:complex` 36,2 -> 0,9%; `BroadcastFM` 57,3; `RxVFO` 44,6; interface 10,6; soma 207 -> 166%;
 núcleos 54-57%; 1296 MHz em todas as amostras; temperatura máxima 82,3 °C.
+
+## Auditoria NEON da `BroadcastFM` (R36S, FM estéreo com RDS, 1,024 MS/s; thread com 57% de um núcleo)
+Percentuais de um núcleo, convertidos das amostras do `perf` (perfil 20261224-081704).
+
+| Operação | Implementação | % |
+|---|---|---|
+| FIR do piloto (317 taps) | NEON, `volk_32fc_32f_dot_prod_32fc` | ~31 |
+| FIRs de áudio L/R (decimação 5) e do resampler do RDS | NEON, `volk_32f_x2_dot_prod_32f` | ~8 |
+| `atan2f` (discriminador e PLL) | **escalar**, libm, uma chamada por amostra | ~5,5 |
+| `sinf`/`cosf` do PLL | **escalar**, libm (parcela inferida) | ~3,4 |
+| Fase, ganho e filtro de malha | **escalar**, em `process` | ~3 |
+| Conversões, conjugado, multiplicações, soma/diferença | NEON, kernels VOLK | ~2 |
+
+`BroadcastFM::process` no `radio.so` não tem aritmética float vetorial própria: o NEON vem todo da libvolk. O Clang
+não vetoriza o discriminador por causa da chamada a `atan2f`. Não verificado: `volk_config` no aparelho e ramo mono.
+
+### Depois do filtro de canal dentro do reamostrador (FFT 2048, ~10 min, 0 falhas de áudio)
+`RxVFO` 44,6 -> 36,0%; `BroadcastFM` 57,4; interface 11,4; soma 166 -> 160,5%; temperatura máxima 81,9 °C.

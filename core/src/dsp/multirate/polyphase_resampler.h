@@ -56,6 +56,31 @@ namespace dsp::multirate {
             base_type::tempStart();
         }
 
+        // Troca os taps sem mudar a razao, preservando o historico da entrada e a fase (sem estalo)
+        void setTaps(tap<float>& taps) {
+            assert(base_type::_block_init);
+            std::lock_guard<std::recursive_mutex> lck(base_type::ctrlMtx);
+            base_type::tempStop();
+
+            int oldCount = phases.tapsPerPhase;
+            _taps = taps;
+            freePolyphaseBank(phases);
+            phases = buildPolyphaseBank(_interp, _taps);
+            int count = phases.tapsPerPhase;
+
+            // As amostras mais novas continuam logo antes de bufStart
+            if (count > oldCount) {
+                memmove(&buffer[count - oldCount], buffer, (oldCount - 1) * sizeof(T));
+                buffer::clear<T>(buffer, count - oldCount);
+            }
+            else if (count < oldCount) {
+                memmove(buffer, &buffer[oldCount - count], (count - 1) * sizeof(T));
+            }
+            bufStart = &buffer[count - 1];
+
+            base_type::tempStart();
+        }
+
         void reset() {
             assert(base_type::_block_init);
             std::lock_guard<std::recursive_mutex> lck(base_type::ctrlMtx);
