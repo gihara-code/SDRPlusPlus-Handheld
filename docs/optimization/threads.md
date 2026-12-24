@@ -106,3 +106,5 @@ A thread da FFT não aparece por função (provável biblioteca sem símbolos); 
 | Total | 234 | 207 |
 
 Núcleos 65-67%. Clock: 1296 MHz em 50 de 51 amostras (antes 27 de 50). Temperatura máxima 85,8 °C.
+
+As medições do R36S acima usavam, na prática, FFT de **65536** pontos, e não os 2048 configurados (`decisions.md`).
