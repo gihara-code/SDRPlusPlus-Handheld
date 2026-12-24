@@ -15,6 +15,28 @@
 #include <thread>
 
 namespace backend {
+#ifdef SDRPP_GLES
+    // OpenGL ES build: the ImGui backend is compiled for ES 3, so only ES contexts are usable.
+    const char* OPENGL_VERSIONS_GLSL[] = {
+        "#version 300 es",
+        "#version 300 es"
+    };
+
+    const int OPENGL_VERSIONS_MAJOR[] = {
+        3,
+        3
+    };
+
+    const int OPENGL_VERSIONS_MINOR[] = {
+        1,
+        0
+    };
+
+    const bool OPENGL_VERSIONS_IS_ES[] = {
+        true,
+        true
+    };
+#else
     const char* OPENGL_VERSIONS_GLSL[] = {
         "#version 120",
         "#version 300 es",
@@ -38,6 +60,7 @@ namespace backend {
         true,
         false
     };
+#endif
 
     #define OPENGL_VERSION_COUNT (sizeof(OPENGL_VERSIONS_GLSL) / sizeof(char*))
 

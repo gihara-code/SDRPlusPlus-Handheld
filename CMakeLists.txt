@@ -4,6 +4,8 @@ project(sdrpp)
 # Backends
 option(OPT_BACKEND_GLFW "Use the GLFW backend" ON)
 option(OPT_BACKEND_ANDROID "Use the Android backend" OFF)
+# GLFW backend on OpenGL ES 3 instead of desktop OpenGL (EGL-only systems, e.g. native Wayland on Mali handhelds)
+option(OPT_BACKEND_GLFW_GLES "Use OpenGL ES 3 with the GLFW backend" OFF)
 
 # Compatibility Options
 option(OPT_OVERRIDE_STD_FILESYSTEM "Use a local version of std::filesystem on systems that don't have it yet" OFF)

@@ -57,6 +57,12 @@ if (OPT_BACKEND_GLFW)
         target_link_directories(sdrpp_core PUBLIC ${GLFW3_LIBRARY_DIRS})
         target_link_libraries(sdrpp_core PUBLIC ${GLFW3_LIBRARIES})
     endif()
+
+    if (OPT_BACKEND_GLFW_GLES)
+        # OpenGL ES 3 through EGL: no GLX/libGL needed, so it runs on native Wayland.
+        target_compile_definitions(sdrpp_core PUBLIC SDRPP_GLES IMGUI_IMPL_OPENGL_ES3)
+        target_link_libraries(sdrpp_core PUBLIC GLESv2 EGL)
+    endif (OPT_BACKEND_GLFW_GLES)
 endif (OPT_BACKEND_GLFW)
 if (OPT_BACKEND_ANDROID)
     target_include_directories(sdrpp_core PUBLIC "backends/android")
@@ -141,8 +147,15 @@ else()
         ${LIBZSTD_LIBRARY_DIRS}
     )
 
+    # The ES build draws through libGLESv2/EGL only; libGL would interpose the same gl* symbols.
+    if (OPT_BACKEND_GLFW_GLES)
+        set(SDRPP_DESKTOP_GL_LIBS "")
+    else()
+        set(SDRPP_DESKTOP_GL_LIBS ${OPENGL_LIBRARIES})
+    endif()
+
     target_link_libraries(sdrpp_core PUBLIC
-        ${OPENGL_LIBRARIES}
+        ${SDRPP_DESKTOP_GL_LIBS}
         ${FFTW3_LIBRARIES}
         ${GLFW3_LIBRARIES}
         ${VOLK_LIBRARIES}
