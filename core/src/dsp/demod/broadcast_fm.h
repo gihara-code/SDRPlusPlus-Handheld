@@ -3,6 +3,7 @@
 #include "../taps/low_pass.h"
 #include "../taps/band_pass.h"
 #include "../filter/fir.h"
+#include "../filter/real_complex_fir.h"
 #include "../loop/pll.h"
 #include "../convert/l_r_to_stereo.h"
 #include "../convert/real_to_complex.h"
@@ -147,13 +148,13 @@ namespace dsp::demod {
                 rtoc.process(count, demod.out.writeBuf, rtoc.out.writeBuf);
 
                 // Filter out pilot and run through PLL
-                pilotFir.process(count, rtoc.out.writeBuf, pilotFir.out.writeBuf);
+                pilotFir.process(count, demod.out.writeBuf, pilotFir.out.writeBuf);
                 pilotPLL.process(count, pilotFir.out.writeBuf, pilotPLL.out.writeBuf);
 
                 // Delay
                 lprDelay.process(count, demod.out.writeBuf, demod.out.writeBuf);
                 lmrDelay.process(count, rtoc.out.writeBuf, rtoc.out.writeBuf);
-                
+
                 // conjugate PLL output to down convert twice the L-R signal
                 math::Conjugate::process(count, pilotPLL.out.writeBuf, pilotPLL.out.writeBuf);
                 math::Multiply<dsp::complex_t>::process(count, rtoc.out.writeBuf, pilotPLL.out.writeBuf, rtoc.out.writeBuf);
@@ -194,7 +195,7 @@ namespace dsp::demod {
                     rtoc.process(count, demod.out.writeBuf, rtoc.out.writeBuf);
 
                     // Filter out pilot and run through PLL
-                    pilotFir.process(count, rtoc.out.writeBuf, pilotFir.out.writeBuf);
+                    pilotFir.process(count, demod.out.writeBuf, pilotFir.out.writeBuf);
                     pilotPLL.process(count, pilotFir.out.writeBuf, pilotPLL.out.writeBuf);
 
                     // Delay
@@ -251,7 +252,7 @@ namespace dsp::demod {
 
         Quadrature demod;
         tap<complex_t> pilotFirTaps;
-        filter::FIR<complex_t, complex_t> pilotFir;
+        filter::RealComplexFIR pilotFir;
         convert::RealToComplex rtoc;
         loop::PLL pilotPLL;
         math::Delay<float> lprDelay;

@@ -14,6 +14,7 @@
 #include <dsp/demod/quadrature.h>
 #include <dsp/filter/fir.h>
 #include <dsp/filter/decimating_fir.h>
+#include <dsp/filter/real_complex_fir.h>
 #include <dsp/multirate/rational_resampler.h>
 #include <dsp/taps/band_pass.h>
 #include <dsp/taps/low_pass.h>
@@ -145,6 +146,39 @@ static void testFir(const std::string& name, dsp::tap<T>& taps, unsigned int see
     compare(name, out, refFir(wide(in.data(), in.size()), wide(taps.taps, taps.size)), limMax, limRms);
 }
 
+// Filtro do piloto: entrada real, taps complexos. Entre os trechos troca os taps (maior, menor) e
+// por fim faz reset; a referencia mantem o historico da entrada na troca e o zera no reset.
+static void testRealFir(const std::string& name, dsp::tap<complex_t>& taps, dsp::tap<complex_t>& longer,
+                        dsp::tap<complex_t>& shorter, unsigned int seed, double limMax, double limRms) {
+    dsp::filter::RealComplexFIR fir;
+    fir.init(NULL, taps);
+    std::vector<complex_t> out;
+    std::vector<cd> ref, hist;
+    auto segment = [&](dsp::tap<complex_t>& t, unsigned int s) {
+        std::vector<float> in = noise<float>(40000, s);
+        auto o = inBlocks<float, complex_t>(in, [&](int count, float* i, complex_t* o) { return fir.process(count, i, o); });
+        out.insert(out.end(), o.begin(), o.end());
+        std::vector<cd> x = wide(in.data(), in.size());
+        size_t skip = hist.size();
+        hist.insert(hist.end(), x.begin(), x.end());
+        std::vector<cd> y = refFir(hist, wide(t.taps, t.size));
+        ref.insert(ref.end(), y.begin() + skip, y.end());
+        // O filtro so guarda as ultimas size-1 amostras; o que e mais antigo vira zero numa troca para taps maiores
+        std::fill(hist.begin(), hist.end() - (t.size - 1), cd(0.0));
+    };
+    segment(taps, seed);
+    fir.setTaps(longer);
+    segment(longer, seed + 1);
+    fir.setTaps(shorter);
+    segment(shorter, seed + 2);
+    fir.setTaps(taps);
+    segment(taps, seed + 3);
+    fir.reset();
+    hist.clear();
+    segment(taps, seed + 4);
+    compare(name, out, ref, limMax, limRms);
+}
+
 template <class D>
 static void testDecim(const std::string& name, dsp::tap<float>& taps, int decim, unsigned int seed, double limMax, double limRms) {
     std::vector<D> in = noise<D>(60000, seed);
@@ -264,6 +298,13 @@ int main() {
     testFir<complex_t, complex_t>("FIR complex, taps complex (piloto)", pilot, 12, 3e-8, 4e-9);
     testFir<complex_t, float>("FIR complex, taps float", audio, 13, 3.5e-7, 5e-8);
     testFir<stereo_t, float>("FIR stereo, taps float", audio, 14, 3e-7, 5e-8);
+
+    // Taxas diferentes so para mudar o tamanho dos taps
+    dsp::tap<complex_t> pilotLong = dsp::taps::bandPass<complex_t>(18750.0, 19250.0, 3000.0, 312500.0, true);
+    dsp::tap<complex_t> pilotShort = dsp::taps::bandPass<complex_t>(18750.0, 19250.0, 3000.0, 192000.0, true);
+    testRealFir("FIR real->complex (piloto)", pilot, pilotLong, pilotShort, 15, 3e-8, 4e-9);
+    dsp::taps::free(pilotLong);
+    dsp::taps::free(pilotShort);
 
     testDecim<float>("decimador FIR float /5", audio, 5, 21, 3e-7, 4e-8);
     testDecim<complex_t>("decimador FIR complex /4", audio, 4, 22, 3.5e-7, 5e-8);
