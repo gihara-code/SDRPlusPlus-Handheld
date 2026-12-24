@@ -45,3 +45,5 @@ ports/*/conf/
 ports/*/controls.cfg
 ports/*/graphics.cfg
 ports/*/log.txt
+.claude/settings.local.json
+tools/optimization/devices.local.json

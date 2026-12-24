@@ -15,6 +15,10 @@ OUT=/tmp/sdrpp-bench/$LABEL; rm -rf "$OUT"; mkdir -p "$OUT"
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 
 if pidof sdrpp.aarch64 >/dev/null; then echo "sdrpp ja esta rodando; feche antes"; exit 1; fi
+# Uma medicao por vez no aparelho.
+LOCK=/tmp/sdrpp-bench.lock
+mkdir "$LOCK" 2>/dev/null || { echo "outra medicao em andamento ($LOCK)"; exit 1; }
+trap 'rmdir "$LOCK"' EXIT
 
 # Mesmo ambiente que o EmulationStation passa aos ports.
 ES=$(pidof emulationstation | awk '{print $1}')
@@ -27,7 +31,7 @@ fi
 cp -a "$GAMEDIR/conf" "$OUT/conf.bak"
 [ -f "$GAMEDIR/log.txt" ] && cp -a "$GAMEDIR/log.txt" "$OUT/log.before.txt"
 # Restaura tambem se a medicao for interrompida (queda do SSH, Ctrl+C).
-trap 'cp -a "$OUT/conf.bak/." "$GAMEDIR/conf/"; [ -f "$OUT/log.before.txt" ] && cp -a "$OUT/log.before.txt" "$GAMEDIR/log.txt"' EXIT
+trap 'cp -a "$OUT/conf.bak/." "$GAMEDIR/conf/"; [ -f "$OUT/log.before.txt" ] && cp -a "$OUT/log.before.txt" "$GAMEDIR/log.txt"; rmdir "$LOCK"' EXIT
 
 [ -z "${BENCH_CONFIG_SED:-}" ] || sed -i "$BENCH_CONFIG_SED" "$GAMEDIR/conf/config.json"
 [ -z "${BENCH_RTL_SED:-}" ] || sed -i "$BENCH_RTL_SED" "$GAMEDIR/conf/rtl_sdr_config.json"
