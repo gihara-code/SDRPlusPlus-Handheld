@@ -2,24 +2,25 @@
 
 Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não repita o que já foi descartado.
 
-## Em teste
+## Adotado
 - **2026-12-24 - Respeitar o `fftSize` salvo** (`display.cpp`) e SNR com bins largos (`waterfall.cpp`).
-  Hipótese: a thread da FFT cai de ~33% de um núcleo para poucos por cento e o RSS diminui. Métrica: CPU da
+  Hipótese inicial: a thread da FFT cai de ~33% de um núcleo para poucos por cento e o RSS diminui. Métrica: CPU da
   thread e RSS no R36S. Revisão aprovada. Ressalva: com 2048, a busca/scanner pode parar em ruído com zoom e
-  perde sensibilidade a portadoras estreitas (estimativa); no R36S usar 8192. Instalado na EXP e no PERFIL.
+  perde sensibilidade a portadoras estreitas (estimativa); no R36S usar 8192.
   Padrão do R36S (`ports/r36s/config.json`): `fftSize` 8192 e piso -110 dB; vale só para instalação nova.
 
   **Como voltar ao visual anterior do R36S** (FFT de 65536, mais detalhe no zoom):
   no app, START > Settings > Menu detail = ADVANCED; START > Display > FFT size 65536, Level floor -120 dB,
   Level top 0 dB (fica salvo). No padrão do projeto: `fftSize` 65536 e `min` -120 em `ports/r36s/config.json`.
   Custo do visual anterior (R36S, 10 quadros/s):
-  - CPU: medido, thread `Handler:complex` com 32-36% de um núcleo. Com 8192 ainda não foi medido (estimativa:
-    poucos por cento).
+  - CPU: medido, thread `Handler:complex` com 32-36% de um núcleo. Com 2048 caiu para 0,9%; com 8192 não foi
+    medido (estimativa: poucos por cento).
   - Memória: calculado, o waterfall guarda 256 KB por linha, contra 32 KB com 8192 (dezenas de MB a mais).
   - Áudio: com 65536 e o passa-baixa decimado houve 0 falhas em 8,5 min de FM estéreo com RDS.
   - Temperatura: na mesma medição chegou a 86 °C.
-
-## Adotado
+  **Medido** no R36S (FM estéreo com RDS, 104,2 MHz, ~14 min, FFT **2048**, piso -110): thread da FFT
+  36,2 -> 0,9% de um núcleo; soma das threads 207 -> 166%; CPU do processo ~210 -> ~165%; temp. máx. 85,8 -> 82,3 °C;
+  1296 MHz em 52/52 amostras; 30 fps; 0 falhas de áudio. Com 8192 não foi medido. RSS não medido.
 - **2026-12-24 - Passa-baixa de áudio da FM com decimação por 5** (250 -> 50 kHz, mesmos taps, com "Low Pass"
   ligado). R36S, FM estéreo com RDS, 104,2 MHz: falhas de áudio 31-35/min -> 0 em 8,5 min; `BroadcastFM` 81 -> 58%
   de um núcleo; processo 234 -> 207%; amostras a 1008 MHz 23/50 -> 1/51; temp. máx. 86-89 -> 86 °C; fps 30.
@@ -55,7 +56,7 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - **2026-12-24 - FFT do tamanho errado:** `display.cpp` procura o `fftSize` salvo só nos 7 primeiros de 10
   tamanhos; 4096, 2048 e 1024 viram 65536 na partida. O R36S, configurado com 2048, calculava 65536 a 10/s.
   A FFTW 3.3.8 do pacote tem NEON. Isso também explica o ensaio "FFT 2048" do X55 (abaixo), que comparou
-  65536 com 8192: a conclusão de que FFT menor não ajuda não vale. Corrigido (ver "Em teste").
+  65536 com 8192: a conclusão de que FFT menor não ajuda não vale. Corrigido (ver "Adotado").
 - **2026-12-23 - R36S NEON, uso normal** (`log.txt`, não é baseline): 1,024 MS/s, FFT 2048 a 10/s, 30 fps.
   Falhas de áudio 16 e 12 nos dois primeiros minutos, 0 nos três seguintes; CPU 224%, 180% e depois 160% de um
   núcleo. Estado de estéreo/RDS nesses minutos desconhecido.

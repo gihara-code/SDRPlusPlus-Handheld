@@ -5,7 +5,6 @@ Em ordem de prioridade. Ao concluir ou descartar um item, registre em `decisions
 
 | # | Item | Evidência | Agente | Métrica / critério |
 |---|---|---|---|---|
-| 16 | Medir a correção do tamanho da FFT | Corrigido e instalado no R36S; falta medir com 8192 (antes, 65536: thread `Handler:complex` 32-36% de um núcleo). Como voltar ao visual anterior: `decisions.md` | benchmark | CPU da thread FFT, RSS; busca/scanner |
 | 15 | R36S: temperatura | Ainda chega a 86 °C; com menos carga o clock ficou em 1296 MHz em 50 de 51 amostras (ver também item 11) | benchmark | temperatura, clock em uso longo |
 | 13 | `log.txt` truncado ao encerrar o app | R36S, 2026-12-23: log cortado no meio de uma linha, ~15 min perdidos | build-engineer | `stdout` por linha (ex.: `stdbuf -oL` no launcher); log completo após encerrar por sinal |
 | 1 | Baseline do R36S (antiga `-wayland` e VOLK NEON) | Aparelho prioritário e mais fraco, sem medição; exige hub USB | benchmark | CPU, falhas/min, fps, RSS |
