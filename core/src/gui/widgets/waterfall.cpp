@@ -850,6 +850,9 @@ namespace ImGui {
         if (rawFFTs == NULL) { return NULL; }
         buf_mtx.lock();
         if (waterfallVisible) {
+            // Widget not sized yet (the DSP can start before the first draw): hand back no buffer;
+            // pushFFT() sees the same state and releases buf_mtx.
+            if (waterfallHeight < 1) { return NULL; }
             currentFFTLine--;
             fftLines++;
             currentFFTLine = ((currentFFTLine + waterfallHeight) % waterfallHeight);
@@ -862,6 +865,7 @@ namespace ImGui {
     void WaterFall::pushFFT() {
         if (rawFFTs == NULL) { return; }
         std::lock_guard<std::recursive_mutex> lck(latestFFTMtx);
+        if (waterfallVisible && waterfallHeight < 1) { buf_mtx.unlock(); return; }
         double offsetRatio = viewOffset / (wholeBandwidth / 2.0);
         int drawDataSize = (viewBandwidth / wholeBandwidth) * rawFFTSize;
         int drawDataStart = (((double)rawFFTSize / 2.0) * (offsetRatio + 1)) - (drawDataSize / 2);
