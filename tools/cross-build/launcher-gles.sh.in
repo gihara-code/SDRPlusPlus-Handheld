@@ -1,0 +1,55 @@
+#!/bin/bash
+# SDR++ Handheld no __LABEL__ (ROCKNIX, __CPU__).
+# Wayland nativo + OpenGL ES (GLFW 3.4 -> EGL), igual nos tres aparelhos: sem PortMaster, Westonpack nem XWayland.
+# Pasta: roms/ports/__DIR__/ (sdrpp.aarch64, libs.aarch64/, modules/, res/, conf/, log.txt).
+
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+PORTS="$(cd "$(dirname "$SELF")" && pwd)"
+GAMEDIR="$PORTS/__DIR__"
+[ "$(id -u)" = 0 ] && ESUDO="" || ESUDO=${ESUDO:-sudo}
+
+cd "$GAMEDIR" || exit 1
+exec > >(tee "$GAMEDIR/log.txt") 2>&1
+echo "SDR++ __LABEL__ (Wayland/GLES) - $(date)"
+echo "kernel: $(uname -r)  WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-nenhum}  XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}"
+
+mkdir -p conf || exit 1
+[ -f conf/config.json ] || cp config.default.json conf/config.json || exit 1
+[ ! -f rtl_sdr_config.default.json ] || [ -f conf/rtl_sdr_config.json ] || cp rtl_sdr_config.default.json conf/rtl_sdr_config.json
+chmod +x sdrpp.aarch64 run-app.sh
+
+# Mapeamento de controles do PortMaster, quando existe (o GLFW ignora as variaveis do SDL).
+if [ ! -f conf/gamecontrollerdb.txt ]; then
+  for db in "$PORTS/PortMaster/gamecontrollerdb.txt" /roms/ports/PortMaster/gamecontrollerdb.txt; do
+    [ -f "$db" ] && { cp "$db" conf/gamecontrollerdb.txt; break; }
+  done
+fi
+
+# Sessao do compositor (sway) quando o script e iniciado fora dela (ex.: por SSH).
+for d in "${XDG_RUNTIME_DIR:-}" /var/run/0-runtime-dir /run/0-runtime-dir /run/user/0; do
+  [ -n "$d" ] && [ -d "$d" ] && { export XDG_RUNTIME_DIR="$d"; break; }
+done
+if [ -z "$WAYLAND_DISPLAY" ]; then
+  for s in "$XDG_RUNTIME_DIR"/wayland-*; do [ -S "$s" ] && { export WAYLAND_DISPLAY=$(basename "$s"); break; }; done
+fi
+# Sem DISPLAY o GLFW 3.4 usa Wayland nativo: o desenho vai para a GPU por EGL/GLES (no XWayland caia em software).
+unset DISPLAY
+export XDG_SESSION_TYPE=wayland
+# O plugin GTK do libdecor aborta neste sistema (icones ausentes): sem ele o GLFW usa a janela sem decoracao.
+export LIBDECOR_PLUGIN_DIR=${LIBDECOR_PLUGIN_DIR:-/nonexistent}
+echo "usando WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-nenhum} XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+[ -n "$WAYLAND_DISPLAY" ] || echo "AVISO: nenhum socket Wayland encontrado; o app nao deve abrir."
+
+# Governors em performance enquanto roda; restaura ao sair.
+set_val() { [ -n "$1" ] && [ -n "$2" ] && [ -e "$1" ] && echo "$2" | $ESUDO tee "$1" > /dev/null 2>&1; }
+declare -A OLD
+for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor /sys/class/devfreq/*gpu*/governor; do
+  [ -e "$f" ] && OLD[$f]=$(cat "$f" 2>/dev/null) && set_val "$f" performance
+done
+restore() { for f in "${!OLD[@]}"; do set_val "$f" "${OLD[$f]}"; done; }
+trap restore EXIT
+
+# O pad e lido direto do evdev quando o GLFW nao o ve; o cursor virtual (R3) desenha o proprio ponteiro.
+# Buffer e fila de audio: padroes do run-app.sh de cada aparelho (SDRPP_AUDIO_BUFFER_MS / SDRPP_AUDIO_FIFO_MS).
+"$GAMEDIR/run-app.sh"
+exit $?
