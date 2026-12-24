@@ -20,6 +20,7 @@ run() { qemu-aarch64 -L $SR -E LD_LIBRARY_PATH=/usr/local/lib "$OUT/$1" && echo 
 
 cxx audio-stream $T/test_audio_stream.cpp -lvolk;                               run audio-stream
 cxx audio-fifo $T/test_audio_fifo.cpp;                                          run audio-fifo
+cxx dsp-reference $T/test_dsp_reference.cpp -lvolk;                             run dsp-reference
 cxx rds-text $T/test_rds_text.cpp $SRC/decoder_modules/radio/src/rds.cpp;       run rds-text
 cxx virtual-mouse $T/test_virtual_mouse.cpp $H/controller_input.cpp $H/virtual_mouse.cpp \
   $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp $C/imgui/imgui.cpp $C/imgui/imgui_draw.cpp \

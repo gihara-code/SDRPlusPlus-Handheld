@@ -1,0 +1,287 @@
+// Testes numericos de referencia do DSP do caminho de FM estereo: as classes reais de core/src/dsp
+// contra uma referencia escalar em dupla precisao calculada aqui mesmo. Entrada com semente fixa,
+// entregue em blocos irregulares para pegar erro de estado entre chamadas.
+// Os limites sao cerca de 2x o erro medido (VOLK NEON, arm64 sob qemu).
+#include <algorithm>
+#include <complex>
+#include <math.h>
+#include <random>
+#include <stdio.h>
+#include <string.h>
+#include <string>
+#include <vector>
+
+#include <dsp/demod/quadrature.h>
+#include <dsp/filter/fir.h>
+#include <dsp/filter/decimating_fir.h>
+#include <dsp/multirate/rational_resampler.h>
+#include <dsp/taps/band_pass.h>
+#include <dsp/taps/low_pass.h>
+
+using dsp::complex_t;
+using dsp::stereo_t;
+typedef std::complex<double> cd;
+
+static const double PI = 3.14159265358979323846;
+static int failures = 0;
+
+static cd wide(float v) { return cd(v, 0.0); }
+static cd wide(complex_t v) { return cd(v.re, v.im); }
+static cd wide(stereo_t v) { return cd(v.l, v.r); }
+
+template <class T>
+static std::vector<cd> wide(const T* v, int count) {
+    std::vector<cd> out(count);
+    for (int i = 0; i < count; i++) { out[i] = wide(v[i]); }
+    return out;
+}
+
+// Ruido uniforme em [-1, 1) em cada componente
+template <class T>
+static std::vector<T> noise(int count, unsigned int seed) {
+    std::mt19937 rng(seed);
+    std::vector<T> out(count);
+    float* f = (float*)out.data();
+    for (size_t i = 0; i < count * (sizeof(T) / sizeof(float)); i++) {
+        f[i] = (float)(rng() * (2.0 / 4294967296.0) - 1.0);
+    }
+    return out;
+}
+
+// Chama process em blocos de tamanhos irregulares e junta a saida
+template <class I, class O, class F>
+static std::vector<O> inBlocks(std::vector<I>& in, F process) {
+    static const int sizes[] = { 1, 2, 3, 997, 5, 4096, 64, 1, 13, 2048, 317, 7, 8191, 31 };
+    std::vector<O> out;
+    std::vector<O> block(16384);
+    int pos = 0;
+    for (int i = 0; pos < (int)in.size(); i++) {
+        int count = std::min<int>(sizes[i % (sizeof(sizes) / sizeof(int))], in.size() - pos);
+        int n = process(count, &in[pos], block.data());
+        out.insert(out.end(), block.begin(), block.begin() + n);
+        pos += count;
+    }
+    return out;
+}
+
+static void report(const std::string& name, double maxErr, double sumSq, size_t n, size_t expected, double limMax, double limRms) {
+    double rms = n ? sqrt(sumSq / (double)n) : 0.0;
+    bool ok = n && n == expected && maxErr <= limMax && rms <= limRms;
+    printf("%-4s %-34s max=%.3e (lim %.1e) rms=%.3e (lim %.1e) n=%zu/%zu\n",
+           ok ? "ok" : "FAIL", name.c_str(), maxErr, limMax, rms, limRms, n, expected);
+    if (!ok) { failures++; }
+}
+
+// Erro por componente (parte real/imaginaria ou canal L/R)
+template <class T>
+static void compare(const std::string& name, const std::vector<T>& out, const std::vector<cd>& ref, double limMax, double limRms) {
+    const bool real = std::is_same_v<T, float>;
+    double maxErr = 0.0, sumSq = 0.0;
+    size_t n = std::min(out.size(), ref.size());
+    for (size_t i = 0; i < n; i++) {
+        cd e = wide(out[i]) - ref[i];
+        maxErr = std::max({ maxErr, fabs(e.real()), fabs(e.imag()) });
+        sumSq += real ? std::norm(e) : std::norm(e) / 2.0;
+    }
+    // Uma saida NaN nao pode passar despercebida pelo std::max
+    if (std::isnan(sumSq)) { maxErr = sumSq; }
+    report(name, maxErr, sumSq, out.size(), ref.size(), limMax, limRms);
+}
+
+// ---- Referencias ----
+
+// y[i] = soma_j x[i*decim - (N-1) + j] * h[j], com zeros antes do inicio
+static std::vector<cd> refFir(const std::vector<cd>& x, const std::vector<cd>& h, int decim = 1) {
+    std::vector<cd> y;
+    int N = h.size();
+    for (int i = 0; i < (int)x.size(); i += decim) {
+        cd acc = 0.0;
+        for (int j = std::max(0, N - 1 - i); j < N; j++) { acc += x[i - (N - 1) + j] * h[j]; }
+        y.push_back(acc);
+    }
+    return y;
+}
+
+// Reamostragem L/M: y[m] = soma_n x[n] * g[m*M - n*L], g = h completado com zeros ate um multiplo de L e invertido
+static std::vector<cd> refResample(const std::vector<cd>& x, const std::vector<double>& h, long long L, long long M) {
+    long long len = ((h.size() + L - 1) / L) * L;
+    std::vector<cd> y;
+    for (long long t = 0; t / L < (long long)x.size(); t += M) {
+        cd acc = 0.0;
+        for (long long n = t / L; n >= 0 && t - n * L < len; n--) {
+            long long i = len - 1 - (t - n * L);
+            if (i < (long long)h.size()) { acc += x[n] * h[i]; }
+        }
+        y.push_back(acc);
+    }
+    return y;
+}
+
+// Sinc janelado (Nuttall) em dupla precisao, mesma definicao de dsp::taps
+static std::vector<double> refSinc(int count, double cutoff, double samplerate) {
+    double omega = 2.0 * PI * cutoff / samplerate;
+    std::vector<double> h(count);
+    for (int i = 0; i < count; i++) {
+        double t = (double)i - (double)count / 2.0 + 0.5;
+        double a = 2.0 * PI * ((double)i + 0.5) / (double)count;
+        double win = 0.355768 - 0.487396 * cos(a) + 0.144232 * cos(2.0 * a) - 0.012604 * cos(3.0 * a);
+        h[i] = (t == 0.0 ? 1.0 : sin(t * omega) / (t * omega)) * win * omega / PI;
+    }
+    return h;
+}
+
+static std::vector<double> refLowPass(double cutoff, double transWidth, double samplerate) {
+    return refSinc((int)(3.8 * samplerate / transWidth), cutoff, samplerate);
+}
+
+// ---- Casos ----
+
+template <class D, class T>
+static void testFir(const std::string& name, dsp::tap<T>& taps, unsigned int seed, double limMax, double limRms) {
+    std::vector<D> in = noise<D>(40000, seed);
+    dsp::filter::FIR<D, T> fir;
+    fir.init(NULL, taps);
+    auto out = inBlocks<D, D>(in, [&](int count, D* i, D* o) { return fir.process(count, i, o); });
+    compare(name, out, refFir(wide(in.data(), in.size()), wide(taps.taps, taps.size)), limMax, limRms);
+}
+
+template <class D>
+static void testDecim(const std::string& name, dsp::tap<float>& taps, int decim, unsigned int seed, double limMax, double limRms) {
+    std::vector<D> in = noise<D>(60000, seed);
+    dsp::filter::DecimatingFIR<D, float> fir;
+    fir.init(NULL, taps, decim);
+    auto out = inBlocks<D, D>(in, [&](int count, D* i, D* o) { return fir.process(count, i, o); });
+    compare(name, out, refFir(wide(in.data(), in.size()), wide(taps.taps, taps.size), decim), limMax, limRms);
+}
+
+template <class D>
+static void testPolyphase(const std::string& name, int interp, int decim, unsigned int seed, double limMax, double limRms) {
+    dsp::tap<float> taps = dsp::taps::lowPass(0.45 / std::max(interp, decim), 0.05 / std::max(interp, decim), 1.0);
+    for (unsigned int i = 0; i < taps.size; i++) { taps.taps[i] *= (float)interp; }
+    std::vector<double> h(taps.taps, taps.taps + taps.size);
+    std::vector<D> in = noise<D>(30000, seed);
+    dsp::multirate::PolyphaseResampler<D> resamp;
+    resamp.init(NULL, interp, decim, taps);
+    auto out = inBlocks<D, D>(in, [&](int count, D* i, D* o) { return resamp.process(count, i, o); });
+    compare(name, out, refResample(wide(in.data(), in.size()), h, interp, decim), limMax, limRms);
+    dsp::taps::free(taps);
+}
+
+// RationalResampler completo: pre-decimador em potencia de 2 (coeficientes de decim::plans) + polifasico.
+// predec, interp e decim sao os esperados para o par de taxas; a referencia projeta os proprios taps.
+template <class D>
+static void testRational(const std::string& name, double inRate, double outRate, int predec, int interp, int decim,
+                         int samples, unsigned int seed, double limMax, double limRms) {
+    std::vector<D> in = noise<D>(samples, seed);
+    dsp::multirate::RationalResampler<D> resamp;
+    resamp.init(NULL, inRate, outRate);
+    auto out = inBlocks<D, D>(in, [&](int count, D* i, D* o) { return resamp.process(count, i, o); });
+
+    std::vector<cd> ref = wide(in.data(), in.size());
+    auto plan = dsp::multirate::decim::plans[(int)log2(predec) - 1];
+    for (unsigned int s = 0; s < plan.stageCount; s++) {
+        std::vector<cd> h = wide(plan.stages[s].taps, plan.stages[s].tapcount);
+        ref = refFir(ref, h, plan.stages[s].decimation);
+    }
+    double midRate = inRate / predec;
+    double bandwidth = std::min(inRate, outRate) / 2.0;
+    std::vector<double> h = refLowPass(bandwidth, bandwidth * 0.1, midRate * interp);
+    for (double& v : h) { v *= interp; }
+    compare(name, out, refResample(ref, h, interp, decim), limMax, limRms);
+}
+
+static void testQuadrature(double limMax, double limRms) {
+    const double deviation = 75000.0, samplerate = 250000.0;
+    const double radsPerUnit = 2.0 * PI * deviation / samplerate;
+
+    // Fase com passos aleatorios em (-pi, pi) e amplitude variavel; de vez em quando um passo colado em +-pi
+    std::vector<float> r = noise<float>(100000, 71);
+    std::vector<float> a = noise<float>(r.size(), 72);
+    std::vector<complex_t> in(r.size());
+    double phase = 0.0;
+    for (size_t i = 0; i < in.size(); i++) {
+        double step = (i % 101 == 0) ? (r[i] < 0 ? -1.0 : 1.0) * (PI - 1e-6) : r[i] * PI;
+        phase += step;
+        double amp = 0.01 + fabs(a[i]);
+        in[i] = complex_t{ (float)(amp * cos(phase)), (float)(amp * sin(phase)) };
+    }
+    in[500] = complex_t{ 0.0f, 0.0f };
+
+    dsp::demod::Quadrature demod;
+    demod.init(NULL, deviation, samplerate);
+    auto out = inBlocks<complex_t, float>(in, [&](int count, complex_t* i, float* o) { return demod.process(count, i, o); });
+
+    // Erro de fase em radianos, modulo 2pi: +pi e -pi sao o mesmo angulo
+    double maxErr = 0.0, sumSq = 0.0, last = 0.0;
+    int wraps = 0;
+    for (size_t i = 0; i < out.size(); i++) {
+        double cur = atan2((double)in[i].im, (double)in[i].re);
+        double diff = cur - last;
+        last = cur;
+        if (fabs(diff) > PI) { wraps++; }
+        double e = remainder((double)out[i] * radsPerUnit - diff, 2.0 * PI);
+        // Em torno da amostra zero a fase e indefinida (diferenca de atan2 e produto conjugado respondem
+        // valores diferentes e ambos validos): so se exige a faixa principal
+        if (i == 500 || i == 501) { e = 0.0; }
+        // Alem do angulo, a saida precisa estar na faixa principal
+        if (!(fabs((double)out[i] * radsPerUnit) <= PI + 1e-5)) { e = INFINITY; }
+        maxErr = std::max(maxErr, fabs(e));
+        sumSq += e * e;
+    }
+    report("quadratura FM, fase (rad)", maxErr, sumSq, out.size(), in.size(), limMax, limRms);
+    if (wraps < 1000) {
+        printf("FAIL entrada da quadratura quase nao cruza +-pi: %d\n", wraps);
+        failures++;
+    }
+}
+
+// Coeficientes usados pelos filtros da FM, contra o projeto em dupla precisao
+static void testTaps(dsp::tap<float>& audio, dsp::tap<complex_t>& pilot, double samplerate) {
+    std::vector<double> h = refLowPass(15000.0, 4000.0, samplerate);
+    compare("taps lowPass audio", std::vector<float>(audio.taps, audio.taps + audio.size),
+            std::vector<cd>(h.begin(), h.end()), 5e-9, 8e-10);
+
+    // Passa-faixa complexo: passa-baixa de meia largura (contagem impar) deslocado para 19 kHz.
+    // A fase segue dsp::taps::bandPass, que conta n = i - N + 0.5
+    int count = (int)(3.8 * samplerate / 3000.0);
+    if (!(count % 2)) { count++; }
+    std::vector<double> lp = refSinc(count, 250.0, samplerate);
+    std::vector<cd> ref(count);
+    for (int i = 0; i < count; i++) {
+        ref[i] = std::polar(1.0, -2.0 * PI * 19000.0 / samplerate * ((double)(i - count) + 0.5)) * lp[i];
+    }
+    compare("taps bandPass piloto", std::vector<complex_t>(pilot.taps, pilot.taps + pilot.size), ref, 2e-8, 3.5e-9);
+}
+
+int main() {
+    // Mesmos projetos de filtro de dsp::demod::BroadcastFM
+    const double fs = 250000.0;
+    dsp::tap<float> audio = dsp::taps::lowPass(15000.0, 4000.0, fs);
+    dsp::tap<complex_t> pilot = dsp::taps::bandPass<complex_t>(18750.0, 19250.0, 3000.0, fs, true);
+
+    testTaps(audio, pilot, fs);
+    testFir<float, float>("FIR float, taps float (audio)", audio, 11, 3e-7, 4e-8);
+    testFir<complex_t, complex_t>("FIR complex, taps complex (piloto)", pilot, 12, 3e-8, 4e-9);
+    testFir<complex_t, float>("FIR complex, taps float", audio, 13, 3.5e-7, 5e-8);
+    testFir<stereo_t, float>("FIR stereo, taps float", audio, 14, 3e-7, 5e-8);
+
+    testDecim<float>("decimador FIR float /5", audio, 5, 21, 3e-7, 4e-8);
+    testDecim<complex_t>("decimador FIR complex /4", audio, 4, 22, 3.5e-7, 5e-8);
+    testDecim<stereo_t>("decimador FIR stereo /3", audio, 3, 23, 3e-7, 5e-8);
+
+    testPolyphase<float>("polifasico float 3/7", 3, 7, 31, 3e-7, 6e-8);
+    testPolyphase<complex_t>("polifasico complex 5/6", 5, 6, 32, 6e-7, 9e-8);
+    testPolyphase<stereo_t>("polifasico stereo 160/147", 160, 147, 33, 6e-7, 9e-8);
+
+    testRational<complex_t>("racional complex 2.4M->250k", 2400000.0, 250000.0, 8, 5, 6, 80000, 41, 4.5e-7, 5e-8);
+    testRational<stereo_t>("racional stereo 250k->48k", 250000.0, 48000.0, 4, 96, 125, 80000, 42, 4.5e-7, 7e-8);
+    // Caso do RDS: 7812.5 Hz apos o pre-decimador e arredondado para 7813, logo 5000/7813
+    testRational<float>("racional float 250k->5k 5000/7813", 250000.0, 5000.0, 32, 5000, 7813, 200000, 43, 1.3e-7, 2.5e-8);
+
+    testQuadrature(1.6e-6, 4e-7);
+
+    dsp::taps::free(audio);
+    dsp::taps::free(pilot);
+    printf("%d caso(s) com falha\n", failures);
+    return failures ? 1 : 0;
+}
