@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <dsp/demod/broadcast_fm.h>
 #include <dsp/demod/quadrature.h>
 #include <dsp/filter/fir.h>
 #include <dsp/filter/decimating_fir.h>
@@ -269,6 +270,58 @@ static void testQuadrature(double limMax, double limRms) {
     }
 }
 
+// Passa-baixa de audio decimado por 5 do BroadcastFM contra o caminho anterior: a mesma classe sem
+// passa-baixa seguida do FIR a 250 kHz, do qual so valem as amostras 0, 5, 10...
+static void testBroadcastDecim(const std::string& name, bool stereo, double limMax, double limRms) {
+    const double fs = 250000.0;
+    std::vector<float> n = noise<float>(100003, 81);
+    std::vector<complex_t> in(n.size());
+    double phase = 0.0;
+    for (size_t i = 0; i < in.size(); i++) {
+        double t = (double)i / fs;
+        double sum = sin(2.0 * PI * 1000.0 * t) + sin(2.0 * PI * 3700.0 * t);
+        double dif = sin(2.0 * PI * 1000.0 * t) - sin(2.0 * PI * 3700.0 * t);
+        double mpx = 0.2 * sum + 0.2 * dif * sin(2.0 * PI * 38000.0 * t) + 0.09 * sin(2.0 * PI * 19000.0 * t) + 0.02 * n[i];
+        phase += 2.0 * PI * 75000.0 * mpx / fs;
+        in[i] = complex_t{ (float)cos(phase), (float)sin(phase) };
+    }
+
+    dsp::demod::BroadcastFM full, decim;
+    full.init(NULL, 75000.0, fs, stereo, false, true);
+    decim.init(NULL, 75000.0, fs, stereo, true, true);
+    std::vector<float> rdsBlock(16384), rdsFull, rdsDecim;
+    auto run = [&](dsp::demod::BroadcastFM& fm, std::vector<float>& rds) {
+        return inBlocks<complex_t, stereo_t>(in, [&](int count, complex_t* i, stereo_t* o) {
+            int rdsCount = 0;
+            int outCount = fm.process(count, i, o, rdsCount, rdsBlock.data());
+            rds.insert(rds.end(), rdsBlock.begin(), rdsBlock.begin() + rdsCount);
+            return outCount;
+        });
+    };
+    std::vector<stereo_t> a = run(full, rdsFull);
+    std::vector<stereo_t> b = run(decim, rdsDecim);
+
+    // Referencia: o FIR sem decimacao em cada canal (o codigo anterior)
+    dsp::tap<float> taps = dsp::taps::lowPass(15000.0, 4000.0, fs);
+    std::vector<float> l(a.size()), r(a.size());
+    for (size_t i = 0; i < a.size(); i++) { l[i] = a[i].l; r[i] = a[i].r; }
+    dsp::filter::FIR<float, float> lFir, rFir;
+    lFir.init(NULL, taps);
+    rFir.init(NULL, taps);
+    auto lOut = inBlocks<float, float>(l, [&](int count, float* i, float* o) { return lFir.process(count, i, o); });
+    auto rOut = inBlocks<float, float>(r, [&](int count, float* i, float* o) { return rFir.process(count, i, o); });
+    std::vector<cd> ref;
+    for (size_t i = 0; i < lOut.size(); i += 5) { ref.push_back(cd(lOut[i], rOut[i])); }
+
+    compare(name, b, ref, limMax, limRms);
+    compare(name + " RDS", rdsDecim, wide(rdsFull.data(), rdsFull.size()), 0.0, 0.0);
+    if (full.getAudioSamplerate() != fs || decim.getAudioSamplerate() != 50000.0) {
+        printf("FAIL taxa de audio do BroadcastFM\n");
+        failures++;
+    }
+    dsp::taps::free(taps);
+}
+
 // Coeficientes usados pelos filtros da FM, contra o projeto em dupla precisao
 static void testTaps(dsp::tap<float>& audio, dsp::tap<complex_t>& pilot, double samplerate) {
     std::vector<double> h = refLowPass(15000.0, 4000.0, samplerate);
@@ -320,6 +373,9 @@ int main() {
     testRational<float>("racional float 250k->5k 5000/7813", 250000.0, 5000.0, 32, 5000, 7813, 200000, 43, 1.3e-7, 2.5e-8);
 
     testQuadrature(1.6e-6, 4e-7);
+
+    testBroadcastDecim("BroadcastFM estereo /5", true, 3e-7, 4e-8);
+    testBroadcastDecim("BroadcastFM mono /5", false, 3e-7, 4e-8);
 
     dsp::taps::free(audio);
     dsp::taps::free(pilot);

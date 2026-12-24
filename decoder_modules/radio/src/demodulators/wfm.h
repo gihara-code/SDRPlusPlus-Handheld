@@ -119,7 +119,7 @@ namespace demod {
 
         const char* getName() { return "WFM"; }
         double getIFSampleRate() { return 250000.0; }
-        double getAFSampleRate() { return getIFSampleRate(); }
+        double getAFSampleRate() { return demod.getAudioSamplerate(); }
         double getDefaultBandwidth() { return 150000.0; }
         double getMinBandwidth() { return 50000.0; }
         double getMaxBandwidth() { return getIFSampleRate(); }

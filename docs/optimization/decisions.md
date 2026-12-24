@@ -3,6 +3,11 @@
 Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não repita o que já foi descartado.
 
 ## Adotado
+- **2026-12-24 - Passa-baixa de áudio da FM com decimação por 5** (250 -> 50 kHz, mesmos taps, com "Low Pass"
+  ligado). R36S, FM estéreo com RDS, 104,2 MHz: falhas de áudio 31-35/min -> 0 em 8,5 min; `BroadcastFM` 81 -> 58%
+  de um núcleo; processo 234 -> 207%; amostras a 1008 MHz 23/50 -> 1/51; temp. máx. 86-89 -> 86 °C; fps 30.
+  A 48 kHz o áudio difere em até ~0,3 dB na faixa audível. Ressalva: trocar "Low Pass" tocando pode dar um estalo.
+- **Dividir o estéreo em duas threads (ex-item 14):** suspenso; sem falhas e com folga na thread, não se justifica.
 - **2026-12-24 - Filtro piloto com entrada real** (`dsp/filter/real_complex_fir.h`). R36S, FM estéreo sem RDS,
   104,2 MHz, ~9 min cada: NEON instalada 35-54 falhas de áudio/min; EXP 1 no primeiro minuto e 0 depois. As duas
   instalações só diferiam no `radio.so`. CPU do processo 209% -> 217% (a antiga descartava trabalho ao falhar,

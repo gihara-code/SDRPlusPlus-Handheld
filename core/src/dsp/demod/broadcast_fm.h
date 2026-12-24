@@ -3,6 +3,7 @@
 #include "../taps/low_pass.h"
 #include "../taps/band_pass.h"
 #include "../filter/fir.h"
+#include "../filter/decimating_fir.h"
 #include "../filter/real_complex_fir.h"
 #include "../loop/pll.h"
 #include "../convert/l_r_to_stereo.h"
@@ -48,8 +49,8 @@ namespace dsp::demod {
             lprDelay.init(NULL, ((pilotFirTaps.size - 1) / 2) + 1);
             lmrDelay.init(NULL, ((pilotFirTaps.size - 1) / 2) + 1);
             audioFirTaps = taps::lowPass(15000.0, 4000.0, _samplerate);
-            alFir.init(NULL, audioFirTaps);
-            arFir.init(NULL, audioFirTaps);
+            alFir.init(NULL, audioFirTaps, AUDIO_DECIM);
+            arFir.init(NULL, audioFirTaps, AUDIO_DECIM);
             rdsResamp.init(NULL, samplerate, 5000.0);
 
             lmr = buffer::alloc<float>(STREAM_BUFFER_SIZE);
@@ -140,7 +141,15 @@ namespace dsp::demod {
             base_type::tempStart();
         }
 
+        // Rate of the audio output: the low pass also decimates.
+        double getAudioSamplerate() {
+            return _lowPass ? _samplerate / (double)AUDIO_DECIM : _samplerate;
+        }
+
+        // Returns the number of audio samples written to out (may be 0 when the low pass is on).
         inline int process(int count, complex_t* in, stereo_t* out, int& rdsOutCount, float* rdsout = NULL) {
+            int audioCount = count;
+
             // Demodulate
             demod.process(count, in, demod.out.writeBuf);
             if (_stereo) {
@@ -181,12 +190,12 @@ namespace dsp::demod {
 
                 // Filter if needed
                 if (_lowPass) {
-                    alFir.process(count, l, l);
+                    audioCount = alFir.process(count, l, l);
                     arFir.process(count, r, r);
                 }
 
                 // Interleave into stereo
-                convert::LRToStereo::process(count, l, r, out);
+                convert::LRToStereo::process(audioCount, l, r, out);
             }
             else {
                 // Process RDS if needed. Note: find a way to not have to copy half the code from the stereo demod
@@ -216,14 +225,14 @@ namespace dsp::demod {
 
                 // Filter if needed
                 if (_lowPass) {
-                    alFir.process(count, demod.out.writeBuf, demod.out.writeBuf);
+                    audioCount = alFir.process(count, demod.out.writeBuf, demod.out.writeBuf);
                 }
 
                 // Interleave raw MPX to stereo
-                convert::LRToStereo::process(count, demod.out.writeBuf, demod.out.writeBuf, out);
+                convert::LRToStereo::process(audioCount, demod.out.writeBuf, demod.out.writeBuf, out);
             }
 
-            return count;
+            return audioCount;
         }
 
         int run() {
@@ -231,10 +240,12 @@ namespace dsp::demod {
             if (count < 0) { return -1; }
 
             int rdsOutCount = 0;
-            process(count, base_type::_in->readBuf, base_type::out.writeBuf, rdsOutCount, rdsOut.writeBuf);
+            int audioCount = process(count, base_type::_in->readBuf, base_type::out.writeBuf, rdsOutCount, rdsOut.writeBuf);
 
             base_type::_in->flush();
-            if (!base_type::out.swap(count)) { return -1; }
+            if (audioCount) {
+                if (!base_type::out.swap(audioCount)) { return -1; }
+            }
             if (rdsOutCount && _rdsOut) {
                 if (!rdsOut.swap(rdsOutCount)) { return -1; }
             }
@@ -244,6 +255,8 @@ namespace dsp::demod {
         stream<float> rdsOut;
 
     protected:
+        static constexpr int AUDIO_DECIM = 5;
+
         double _deviation;
         double _samplerate;
         bool _stereo;
@@ -258,8 +271,8 @@ namespace dsp::demod {
         math::Delay<float> lprDelay;
         math::Delay<complex_t> lmrDelay;
         tap<float> audioFirTaps;
-        filter::FIR<float, float> arFir;
-        filter::FIR<float, float> alFir;
+        filter::DecimatingFIR<float, float> arFir;
+        filter::DecimatingFIR<float, float> alFir;
         multirate::RationalResampler<float> rdsResamp;
 
         float* lmr;

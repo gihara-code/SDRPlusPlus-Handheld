@@ -94,3 +94,15 @@ Resumo do `threadstat.py`. Linhas vazias não foram medidas.
 | `BroadcastFM` | `atan2f` | 2,1% | 5 | demodulação |
 
 A thread da FFT não aparece por função (provável biblioteca sem símbolos); o próximo perfil soma por biblioteca.
+
+### Depois do passa-baixa com decimação (mesma condição, 8,5 min, 0 falhas de áudio)
+| Thread | CPU antes | CPU depois |
+|---|---|---|
+| `BroadcastFM` | 81,8 | 58,3 |
+| `RxVFO` | 45,0 | 45,8 |
+| `Handler:complex` (FFT, quase toda em `libfftw3f`) | 32,0 | 36,2 |
+| `principal(ui)` | 12,9 | 11,2 |
+| `RationalResampl` | 12,2 | 6,0 |
+| Total | 234 | 207 |
+
+Núcleos 65-67%. Clock: 1296 MHz em 50 de 51 amostras (antes 27 de 50). Temperatura máxima 85,8 °C.

@@ -277,7 +277,13 @@ private:
         }
 
         // Demodulator specific menu
+        double afSampleRate = _this->selectedDemod->getAFSampleRate();
         _this->selectedDemod->showMenu();
+        // A demodulator option may change its audio rate (WFM low pass)
+        double newAfSampleRate = _this->selectedDemod->getAFSampleRate();
+        if (_this->postProcEnabled && newAfSampleRate != afSampleRate) {
+            _this->resamp.setInSamplerate(newAfSampleRate);
+        }
 
         if (!_this->enabled) { style::endDisabled(); }
     }

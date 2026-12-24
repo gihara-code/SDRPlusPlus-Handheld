@@ -5,14 +5,11 @@ Em ordem de prioridade. Ao concluir ou descartar um item, registre em `decisions
 
 | # | Item | Evidência | Agente | Métrica / critério |
 |---|---|---|---|---|
-| 12 | R36S: falhas de áudio em estéreo com RDS | 31-35 falhas/min; `BroadcastFM` 82% de um núcleo + 104 ms/s esperando; clock cai para 1008 MHz por temperatura (`threads.md`) | dsp-engineer | falhas/min em estéreo com RDS |
-| 15 | R36S: redução térmica | 84-89 °C e 1008 MHz em quase metade das amostras com governor `performance` (ver também item 11) | benchmark | clock médio, temperatura, falhas/min |
-| 16 | Custo da thread `Handler:complex` | 32% de um núcleo para ~10 quadros de FFT 2048 por segundo | graphics-engineer ou dsp-engineer | CPU da thread, temperatura |
-| 14 | Dividir o demodulador estéreo entre núcleos | R36S em estéreo: ~215% de 400%, e antes do filtro piloto havia falhas com núcleos livres; o `BroadcastFM` inteiro roda numa única thread. Ferramentas e plano em `threads.md`; falta medir nos aparelhos | architect, depois dsp-engineer | falhas/min, CPU da thread mais carregada, latência |
+| 16 | Custo da FFT | `libfftw3f` usa ~33% de um núcleo na thread `Handler:complex`, ~10 quadros/s; muito para os 2048 pontos da configuração. Conferir tamanho real e NEON na FFTW | dsp-engineer | CPU da thread, temperatura |
+| 15 | R36S: temperatura | Ainda chega a 86 °C; com menos carga o clock ficou em 1296 MHz em 50 de 51 amostras (ver também item 11) | benchmark | temperatura, clock em uso longo |
 | 13 | `log.txt` truncado ao encerrar o app | R36S, 2026-12-23: log cortado no meio de uma linha, ~15 min perdidos | build-engineer | `stdout` por linha (ex.: `stdbuf -oL` no launcher); log completo após encerrar por sinal |
 | 1 | Baseline do R36S (antiga `-wayland` e VOLK NEON) | Aparelho prioritário e mais fraco, sem medição; exige hub USB | benchmark | CPU, falhas/min, fps, RSS |
 | 2 | Baseline do Air X | Sem medição; falta o endereço | benchmark | idem |
-| 5 | Passa-baixa de áudio da FM com decimação (250 -> 50 kHz) | R36S: ~33% de um núcleo dentro da `BroadcastFM`, a thread saturada (`threads.md`) | dsp-engineer | falhas/min e CPU em estéreo com RDS; áudio igual na banda passante |
 | 6 | `volk_profile` por aparelho | Aparecem variantes `neon`, `neon_unroll`, `a_neon`; não se sabe se são as mais rápidas | build-engineer | CPU do processo |
 | 7 | Flags de build: LTO e depois PGO | Hoje só `-O3 -mcpu`; não testado | build-engineer | CPU, tamanho, tempo de build |
 | 8 | `atan2f` na demodulação FM | 2,6% das amostras. O limite do teste (1,6e-6 rad) reprova um atan2 polinomial | dsp-engineer | CPU; antes, definir o erro aceitável para aproximações (ex.: SNR do áudio demodulado) |
