@@ -48,5 +48,5 @@ opcional; restaura `conf/` e `log.txt` no fim.
 - Checkout Windows com CRLF quebra scripts no aparelho: normalize para LF.
 - No Git Bash, chame o WSL com `MSYS_NO_PATHCONV=1` e passe scripts por arquivo (`$VAR` some em `bash -c`).
 - Nunca encerre o Westonpack com `pkill`: deixa mounts em `/usr/lib/libGL*` e `/tmp/weston`.
-- Estado dos pacotes GLES no ROCKNIX: X55 medido com `bench.sh` (controles e audio por ouvido ainda
-  nao conferidos); Air X e R36S so abrindo o app, antes do VOLK novo.
+- Estado dos pacotes GLES no ROCKNIX: X55 medido com `bench.sh` e confirmado em uso pelo dono do
+  projeto (2026-12-23, sem roteiro por funcao); Air X e R36S so abrindo o app, antes do VOLK novo.
