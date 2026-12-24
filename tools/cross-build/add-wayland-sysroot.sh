@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euxo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 SR=/opt/x55/sdrpp-sysroot; T=/opt/x55/sysroot-wl
 rm -rf $T
 mmdebstrap --variant=extract --architectures=arm64 \
@@ -9,5 +10,5 @@ mmdebstrap --variant=extract --architectures=arm64 \
   buster $T "deb http://archive.debian.org/debian buster main"
 cp -a --no-clobber $T/usr/. $SR/usr/ 2>/dev/null || true
 cp -a --no-clobber $T/lib/. $SR/lib/ 2>/dev/null || true
-python3 /mnt/c/DEV/SMG-X55/toolchain/fixlinks.py $SR
+python3 "$HERE/fixlinks.py" $SR
 ls $SR/usr/include/wayland-client.h $SR/usr/include/xkbcommon/xkbcommon.h $SR/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml

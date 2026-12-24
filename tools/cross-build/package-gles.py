@@ -8,9 +8,11 @@ CFG = {'x55':('X55','Powkiddy X55, RK3566 Cortex-A55, 1280x720','ports/x55','SDR
 LABEL, CPU, PORTDIR, LAUNCHER = CFG
 import hashlib, json, re, shutil, subprocess, zipfile
 from pathlib import Path
-SRC = Path('/mnt/c/DEV/SDRPlusPlus-Handheld'); PS = SRC/PORTDIR
+HERE = Path(__file__).resolve().parent
+BUILD = HERE.parents[1].parent/'SDRPlusPlus-Handheld-build'
+SRC = HERE.parents[1]; PS = SRC/PORTDIR
 W = Path('/opt/x55/work/sdrpp-%s-gles'%DEV+''); SR = Path('/opt/x55/sdrpp-sysroot')
-OUT = Path('/mnt/c/DEV/SDRPlusPlus-Handheld-build/dist-gles-'+DEV+''); STAGE = OUT/'package'
+OUT = (BUILD/('dist-gles-'+DEV)); STAGE = OUT/'package'
 PORT = STAGE/('sdrpp-'+DEV); LIBS = PORT/'libs.aarch64'
 MODS = {'rtl_sdr_source':'source_modules','radio':'decoder_modules','audio_sink':'sink_modules','frequency_manager':'misc_modules'}
 EXT = re.compile(r'^(ld-linux-aarch64|libc|libm|libdl|libpthread|librt|libresolv|libutil|libstdc\+\+|libgcc_s|libasound)\.so'
@@ -31,7 +33,7 @@ shutil.copytree(SRC/'root/res', PORT/'res', ignore=shutil.ignore_patterns('*:Zon
 for n in ('sdrpp.gptk','sdrpp-fallback.gptk','run-app.sh','README.md'): shutil.copy2(PS/n, PORT/n)
 shutil.copy2(PS/'config.json', PORT/'config.default.json')
 if (PS/'rtl_sdr_config.json').exists(): shutil.copy2(PS/'rtl_sdr_config.json', PORT/'rtl_sdr_config.default.json')
-_t = open('/mnt/c/DEV/SDRPlusPlus-Handheld-build/launcher-gles.sh.in', newline='').read().replace('\r\n','\n')
+_t = open(HERE/'launcher-gles.sh.in', newline='').read().replace('\r\n','\n')
 (STAGE/LAUNCHER).write_text(_t.replace('__LABEL__', LABEL).replace('__CPU__', CPU).replace('__DIR__', 'sdrpp-'+DEV), newline='\n')
 (STAGE/LAUNCHER).chmod(0o755)
 shutil.copy2(SRC/'license', PORT/'licenses/LICENSE.sdrpp.txt'); shutil.copy2(SRC/'core/libcorrect/LICENSE', PORT/'licenses/LICENSE.libcorrect.txt')
@@ -54,8 +56,8 @@ while queue:
         for c in cands:
             if c.exists() and base.replace('-1.0','') [:6] in str(c).replace('-1.0',''):
                 shutil.copy2(c, PORT/'licenses'/('LICENSE.'+base+'.txt')); break
-shutil.copy2('/mnt/c/DEV/SDRPlusPlus-Handheld-build/work-licenses/LICENSE.librtlsdr.txt', PORT/'licenses/LICENSE.librtlsdr.txt') if Path('/mnt/c/DEV/SDRPlusPlus-Handheld-build/work-licenses').exists() else None
-for n,p in (('rtlsdr','/opt/x55/work/rtl-sdr/COPYING'),('rtaudio','/opt/x55/work/rtaudio/LICENSE'),('glfw','/opt/x55/work/glfw/LICENSE.md')):
+shutil.copy2(BUILD/'work-licenses/LICENSE.librtlsdr.txt', PORT/'licenses/LICENSE.librtlsdr.txt') if (BUILD/'work-licenses').exists() else None
+for n,p in (('rtlsdr','/opt/x55/work/rtl-sdr/COPYING'),('rtaudio','/opt/x55/work/rtaudio/LICENSE'),('glfw','/opt/x55/work/glfw/LICENSE.md'),('volk','/opt/x55/work/volk/COPYING')):
     shutil.copy2(p, PORT/'licenses'/('LICENSE.lib'+n+'.txt'))
 for f in list(STAGE.rglob('*.sh'))+list(PORT.glob('*.gptk'))+list(PORT.glob('*.json'))+list(PORT.glob('*.md')):
     b=f.read_bytes()

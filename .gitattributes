@@ -1,0 +1,5 @@
+# Scripts rodam no WSL e no aparelho: CRLF os quebra, mesmo em checkout no Windows.
+*.sh text=auto eol=lf
+*.sh.in text=auto eol=lf
+tools/cross-build/** text=auto eol=lf
+ports/** text=auto eol=lf

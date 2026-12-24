@@ -2,9 +2,11 @@
 """Empacota o X55 a partir do cross-compile (equivalente a ports/x55/package.py stage+archive, sem Docker/ldd)."""
 import hashlib, json, re, shutil, subprocess, zipfile
 from pathlib import Path
-SRC = Path('/mnt/c/DEV/SDRPlusPlus-Handheld'); PS = SRC/'ports/x55'
+HERE = Path(__file__).resolve().parent
+BUILD = HERE.parents[1].parent/'SDRPlusPlus-Handheld-build'
+SRC = HERE.parents[1]; PS = SRC/'ports/x55'
 W = Path('/opt/x55/work/sdrpp'); SR = Path('/opt/x55/sdrpp-sysroot')
-OUT = Path('/mnt/c/DEV/SDRPlusPlus-Handheld-build/dist-x55'); STAGE = OUT/'package'
+OUT = BUILD/'dist-x55'; STAGE = OUT/'package'
 PORT = STAGE/'sdrpp-x55'; LIBS = PORT/'libs.aarch64'
 MODS = {'rtl_sdr_source':'source_modules','radio':'decoder_modules','audio_sink':'sink_modules','frequency_manager':'misc_modules'}
 EXT = re.compile(r'^(ld-linux-aarch64|libc|libm|libdl|libpthread|librt|libresolv|libutil|libstdc\+\+|libgcc_s|libasound)\.so'
@@ -45,7 +47,7 @@ while queue:
         for c in cands:
             if c.exists() and base.replace('-1.0','') [:6] in str(c).replace('-1.0',''):
                 shutil.copy2(c, PORT/'licenses'/('LICENSE.'+base+'.txt')); break
-shutil.copy2('/mnt/c/DEV/SDRPlusPlus-Handheld-build/work-licenses/LICENSE.librtlsdr.txt', PORT/'licenses/LICENSE.librtlsdr.txt') if Path('/mnt/c/DEV/SDRPlusPlus-Handheld-build/work-licenses').exists() else None
+shutil.copy2(BUILD/'work-licenses/LICENSE.librtlsdr.txt', PORT/'licenses/LICENSE.librtlsdr.txt') if (BUILD/'work-licenses').exists() else None
 for n,p in (('rtlsdr','/opt/x55/work/rtl-sdr/COPYING'),('rtaudio','/opt/x55/work/rtaudio/LICENSE'),('glfw','/opt/x55/work/glfw/LICENSE.md')):
     shutil.copy2(p, PORT/'licenses'/('LICENSE.lib'+n+'.txt'))
 for f in list(STAGE.rglob('*.sh'))+list(PORT.glob('*.gptk'))+list(PORT.glob('*.json'))+list(PORT.glob('*.md')):
