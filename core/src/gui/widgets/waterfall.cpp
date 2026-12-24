@@ -541,6 +541,10 @@ namespace ImGui {
         int vfoMaxOffset = std::clamp<int>(((vfoMaxFreq / (wholeBandwidth / 2.0)) * (double)(rawFFTSize / 2)) + (rawFFTSize / 2), 0, rawFFTSize);
         int vfoMaxSideOffset = std::clamp<int>(((vfoMaxSizeFreq / (wholeBandwidth / 2.0)) * (double)(rawFFTSize / 2)) + (rawFFTSize / 2), 0, rawFFTSize);
 
+        // Com bins largos (FFT pequena, CW) uma faixa lateral pode nao conter nenhum: usar ao menos um de cada lado
+        vfoMinSideOffset = std::max<int>(std::min<int>(vfoMinSideOffset, vfoMinOffset - 1), 0);
+        vfoMaxSideOffset = std::min<int>(std::max<int>(vfoMaxSideOffset, vfoMaxOffset + 2), rawFFTSize);
+
         double avg = 0;
         float max = -INFINITY;
         int avgCount = 0;
@@ -557,10 +561,11 @@ namespace ImGui {
             avgCount++;
         }
 
+        if (!avgCount) { return false; }
         avg /= (double)(avgCount);
 
-        // Calculate max
-        for (int i = vfoMinOffset; i <= vfoMaxOffset; i++) {
+        // Calculate max (vfoMaxOffset pode valer rawFFTSize com o VFO na borda)
+        for (int i = vfoMinOffset; i <= std::min<int>(vfoMaxOffset, rawFFTSize - 1); i++) {
             if (fftLine[i] > max) { max = fftLine[i]; }
         }
 

@@ -92,7 +92,8 @@ namespace displaymenu {
 
         fftSizeId = 3;
         int fftSize = core::configManager.conf["fftSize"];
-        for (int i = 0; i < 7; i++) {
+        // Todos os tamanhos: parando antes do fim, 4096, 2048 e 1024 viravam 65536
+        for (int i = 0; i < (int)(sizeof(FFTSizes) / sizeof(FFTSizes[0])); i++) {
             if (fftSize == FFTSizes[i]) {
                 fftSizeId = i;
                 break;
