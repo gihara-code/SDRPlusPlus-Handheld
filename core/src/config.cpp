@@ -1,4 +1,5 @@
 #include <config.h>
+#include <utils/thread_name.h>
 #include <utils/flog.h>
 #include <fstream>
 
@@ -80,6 +81,7 @@ void ConfigManager::release(bool modified) {
 }
 
 void ConfigManager::autoSaveWorker() {
+    utils::setThreadName("config-save");
     while (autoSaveEnabled) {
         if (!mtx.try_lock()) {
             flog::warn("ConfigManager locked, waiting...");

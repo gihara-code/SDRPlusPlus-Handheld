@@ -4,12 +4,17 @@
   bench.py run     --device x55 --label L [--dur 180] [--perf] [--no-deploy] [--allow-no-sdr]
   bench.py record  --device x55 --label L --log saida-do-bench.sh.txt
   bench.py compare --device x55
+  bench.py run     ... [--threads] [--mode am]      estatisticas por thread; modo de recepcao so na medicao
+  bench.py profile-install --device r36s            cria "SDR++ R36S PERFIL.sh" (mede sem rede, com o radio)
+  bench.py profile-fetch   --device r36s            busca os perfis gravados e resume
 
 A saida e curta de proposito: o log completo fica em --keep (pasta temporaria do PC).
 'run' so escreve em sdrpp-<device>-exp e "SDR++ <DEVICE> EXP.sh" no aparelho.
 """
-import argparse, csv, datetime, json, re, subprocess, sys, tempfile, time
+import argparse, csv, datetime, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
+
+import threadstat
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -20,6 +25,8 @@ FIELDS = ['date', 'device', 'label', 'commit', 'conf_hash', 'duration_s', 'start
 LAUNCHER = {'x55': 'SDR++ X55 Wayland.sh', 'r36s': 'SDR++ R36S Wayland.sh', 'airx': 'SDR++ Air X Wayland.sh'}
 EXP_NAME = {'x55': 'X55', 'r36s': 'R36S', 'airx': 'AirX'}
 PORTS = '/storage/roms/ports'
+# RadioModule::DemodID
+MODES = {'nfm': 0, 'wfm': 1, 'am': 2, 'usb': 4, 'cw': 5, 'lsb': 6}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 
@@ -110,9 +117,16 @@ class Device:
             sys.exit('aparelho %s nao responde (%s)' % (name, ', '.join(hosts)))
 
     @staticmethod
+    def _args(host):
+        # BENCH_HOSTKEY_ALIAS: mesmo aparelho num IP novo; a chave e conferida contra o endereco ja conhecido
+        alias = os.environ.get('BENCH_HOSTKEY_ALIAS')
+        extra = ['-o', 'HostKeyAlias=' + alias] if alias else []
+        return ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=20'] + extra + ['root@' + host]
+
+    @staticmethod
     def _ssh(host, command, **kw):
         kw.setdefault('capture_output', True)
-        return subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', 'root@' + host, command], **kw)
+        return subprocess.run(Device._args(host) + [command], **kw)
 
     def sh(self, command, data=None, check=True):
         r = self._ssh(self.host, command, input=data)
@@ -130,12 +144,68 @@ def deploy(dev, name, exp, launcher):
     # So a pasta experimental e apagada; conf.bench (a configuracao fixa das medicoes) fica.
     dev.sh('mkdir -p %s && cd %s && rm -rf libs.aarch64 modules res' % (exp, exp))
     tar = subprocess.Popen(['tar', '-C', str(port), '-cf', '-', '.'], stdout=subprocess.PIPE)
-    put = subprocess.run(['ssh', '-o', 'BatchMode=yes', 'root@' + dev.host, 'tar -xf - -C ' + exp], stdin=tar.stdout)
+    put = subprocess.run(Device._args(dev.host) + ['tar -xf - -C ' + exp], stdin=tar.stdout)
     if tar.wait() or put.returncode:
         sys.exit('falha ao copiar o pacote')
     text = (package / LAUNCHER[name]).read_text(encoding='utf-8')
     text = text.replace('sdrpp-' + name, 'sdrpp-%s-exp' % name)
     dev.sh('cat > "%s" && chmod +x "%s"' % (launcher, launcher), data=text.encode())
+
+
+def export_lines(args):
+    """Regras do experimento como 'export' de shell (vao para o app e para o coletor)."""
+    pairs = [('PIN', args.pin), ('PRIO', args.prio)] + [tuple(e.split('=', 1)) for e in args.env]
+    for key, value in pairs:
+        if value and (not re.fullmatch(r'[A-Z_]+', key) or "'" in value):
+            sys.exit('variavel invalida: %s=%s' % (key, value))
+    return ''.join("export %s='%s'\n" % (k, v) for k, v in pairs if v)
+
+
+def push(dev, source, target):
+    dev.sh('mkdir -p "$(dirname "%s")" && cat > "%s"' % (target, target),
+           data=source.read_bytes().replace(b'\r\n', b'\n'))
+
+
+PROFILE_LAUNCHER = """#!/bin/bash
+# Abre a versao EXP e grava estatisticas por thread em %(exp)s/perfil (sem precisar de rede).
+# Troque para o modo desejado no primeiro minuto e deixe por mais 2 min. Saia pelo menu do app.
+P=%(exp)s
+mkdir -p $P/perfil
+F=$P/perfil/$(date +%%Y%%m%%d-%%H%%M%%S)
+%(exports)s(PERF=1 bash $P/threadstat.sh $F.txt 120 2 60; cp $P/conf/radio_config.json $F.radio.json) > /dev/null 2>&1 &
+"%(launcher)s"
+cp $P/log.txt $F.log
+"""
+
+
+def profile_install(args):
+    name = args.device
+    exp = '%s/sdrpp-%s-exp' % (PORTS, name)
+    launcher = '%s/SDR++ %s EXP.sh' % (PORTS, EXP_NAME[name])
+    profile = '%s/SDR++ %s PERFIL.sh' % (PORTS, EXP_NAME[name])
+    dev = Device(name)
+    if dev.sh('pidof sdrpp.aarch64 || true').strip():
+        sys.exit('ja existe um sdrpp rodando no aparelho: feche antes')
+    deploy(dev, name, exp, launcher)
+    push(dev, HERE / 'threadstat.sh', exp + '/threadstat.sh')
+    dev.sh('cat > "%s" && chmod +x "%s"' % (profile, profile),
+           data=(PROFILE_LAUNCHER % {'exp': exp, 'launcher': launcher, 'exports': export_lines(args)}).encode())
+    print('instalado: ' + profile)
+
+
+def profile_fetch(args):
+    folder = '%s/sdrpp-%s-exp/perfil' % (PORTS, args.device)
+    dev = Device(args.device)
+    local = BUILD / 'perfil' / args.device
+    local.mkdir(parents=True, exist_ok=True)
+    names = dev.sh('ls %s 2>/dev/null || true' % folder).split()
+    for n in names:
+        (local / n).write_bytes(dev.sh('cat %s/%s' % (folder, n)).encode('utf-8'))
+    for n in sorted(x for x in names if x.endswith('.txt')):
+        print('=== ' + n)
+        threadstat.summarize(local / n, 14)
+    if not names:
+        print('nenhum perfil gravado no aparelho')
 
 
 def run(args):
@@ -161,8 +231,22 @@ def run(args):
     dev.sh('mkdir -p /tmp/sdrpp-bench && cat > /tmp/sdrpp-bench/bench.sh', data=script)
     out = '/tmp/sdrpp-bench/%s.out' % args.label
     env = 'BENCH_SKIP_IDLE=1' + (' BENCH_PERF=1' if args.perf else '')
+    if (args.pin or args.prio) and not args.threads:
+        sys.exit('--pin e --prio precisam de --threads')
+    if args.threads:
+        push(dev, HERE / 'threadstat.sh', '/tmp/sdrpp-bench/threadstat.sh')
+        env += ' BENCH_THREADS=1'
+    # O sed tem aspas: vai num arquivo para nao atravessar tres niveis de shell.
+    exports = ''
+    if args.mode:
+        sed = 's/"selectedDemodId": *[0-9]*/"selectedDemodId": %d/' % MODES[args.mode]
+        if args.mode == 'wfm':
+            sed += '; s/"stereo": *[a-z]*/"stereo": true/; s/"rds": *[a-z]*/"rds": true/'
+        exports = "export BENCH_RADIO_SED='%s'\n" % sed
+    exports += export_lines(args)
+    dev.sh('cat > /tmp/sdrpp-bench/env.sh', data=exports.encode())
     # nohup no aparelho: a medicao sobrevive a uma queda do SSH.
-    dev.sh('cd /tmp/sdrpp-bench && setsid nohup sh -c \'%s bash bench.sh %s "%s" %s %d; echo __FIM__\' '
+    dev.sh('cd /tmp/sdrpp-bench && setsid nohup sh -c \'. ./env.sh; %s bash bench.sh %s "%s" %s %d; echo __FIM__\' '
            '> %s 2>&1 < /dev/null &' % (env, exp, launcher, args.label, args.dur, out))
     deadline = time.time() + args.dur + 240
     time.sleep(args.dur)
@@ -177,7 +261,14 @@ def run(args):
     print('log completo: %s' % keep)
     if '__FIM__' not in text:
         sys.exit('a medicao nao terminou (rede?). No aparelho: ' + out)
-    record(args, text, conf_hash=conf_hash)
+    variant = ['modo=' + args.mode if args.mode else '', 'threads' if args.threads else '',
+               'pin=' + args.pin if args.pin else '', 'prio=' + args.prio if args.prio else ''] + args.env
+    record(args, text, conf_hash=conf_hash, extra=' '.join(x for x in variant if x))
+    if args.threads and '=== threads' in text:
+        block = text.split('=== threads', 1)[1].split('=== fim threads', 1)[0]
+        detail = keep.with_suffix('.threads.txt')
+        detail.write_text(block, encoding='utf-8')
+        threadstat.summarize(detail, 20)
     if args.perf:
         print('\n'.join(l for l in ANSI.sub('', text).splitlines() if re.match(r'\s+[\d.]+%', l))[:1500])
 
@@ -200,6 +291,14 @@ def main():
     sub.choices['record'].add_argument('--log', required=True)
     sub.choices['record'].add_argument('--commit', default='')
     sub.choices['compare'].add_argument('--last', type=int, default=12)
+    r.add_argument('--threads', action='store_true')
+    r.add_argument('--mode', choices=sorted(MODES))
+    for cmd in ('profile-install', 'profile-fetch'):
+        sub.add_parser(cmd).add_argument('--device', required=True, choices=sorted(LAUNCHER))
+    for p in (r, sub.choices['profile-install']):
+        p.add_argument('--pin', default='', help='ex.: "BroadcastFM=3;*=0-2"')
+        p.add_argument('--prio', default='', help='ex.: "audio-cb=rr:20"')
+        p.add_argument('--env', action='append', default=[], help='ex.: SDRPP_AUDIO_FIFO_MS=300')
     args = ap.parse_args()
     if getattr(args, 'label', None) and not re.fullmatch(r'[A-Za-z0-9._-]+', args.label):
         sys.exit('rotulo: use so letras, numeros, ponto, _ e -')
@@ -207,8 +306,12 @@ def main():
         run(args)
     elif args.cmd == 'record':
         record(args, Path(args.log).read_text(encoding='utf-8', errors='replace'), commit=args.commit)
-    else:
+    elif args.cmd == 'compare':
         compare(args)
+    elif args.cmd == 'profile-install':
+        profile_install(args)
+    else:
+        profile_fetch(args)
 
 
 if __name__ == '__main__':

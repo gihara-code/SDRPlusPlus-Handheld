@@ -3,6 +3,10 @@
 Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não repita o que já foi descartado.
 
 ## Adotado
+- **2026-12-24 - Filtro piloto com entrada real** (`dsp/filter/real_complex_fir.h`). R36S, FM estéreo sem RDS,
+  104,2 MHz, ~9 min cada: NEON instalada 35-54 falhas de áudio/min; EXP 1 no primeiro minuto e 0 depois. As duas
+  instalações só diferiam no `radio.so`. CPU do processo 209% -> 217% (a antiga descartava trabalho ao falhar,
+  então esse número não mede o ganho). fps 30 nas duas. Falta medir com RDS ligado.
 - **2026-12-23 - Compilar o VOLK 3.1.2 no cross-build.** O `libvolk1` do Debian 10 não tem NEON em arm64.
   X55: CPU 202,7% -> 136,8%, falhas de áudio 20,3 -> 0/min. Commit 5634672.
 - **2026-12-23 - Bibliotecas compartilhadas sempre com o toolchain ARMv8.0** (servem aos três aparelhos).
@@ -26,6 +30,15 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
   Sem mudança no código.
 
 ## Observações
+- **2026-12-23 - R36S NEON, uso normal** (`log.txt`, não é baseline): 1,024 MS/s, FFT 2048 a 10/s, 30 fps.
+  Falhas de áudio 16 e 12 nos dois primeiros minutos, 0 nos três seguintes; CPU 224%, 180% e depois 160% de um
+  núcleo. Estado de estéreo/RDS nesses minutos desconhecido.
+- **2026-12-23:** o `log.txt` perde o fim quando o app é encerrado por sinal: o `stdout` vai para um `tee` com
+  buffer de 4 KB. Sair pelo menu (START > Exit > Close application) grava tudo (confirmado no R36S).
+- **2026-12-23 - R36S, teste dos cliques** (blocos de ~1 min, janelas de 60 s que misturam blocos): estéreo com
+  RDS 47 e 54 falhas/min (CPU 212%); estéreo majoritariamente sem RDS 47 (215%); mono, RDS ligado e desligado
+  misturados, 19 (197%). Mono sem RDS sozinho não foi medido. Pelo código, estéreo ou RDS ligam o filtro piloto
+  (317 taps complexos sobre dados complexos a 250 kHz, com parte imaginária zero) e o PLL.
 - **2026-12-23:** no RDS, `RationalResampler::reconfigure` arredonda 7812,5 Hz para 7813; a saída real é
   ~4999,68 Hz (-0,0064%), dentro do limite de 0,01% do código.
 

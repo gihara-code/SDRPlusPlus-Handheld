@@ -8,6 +8,7 @@
 #include <utils/flog.h>
 #include <RtAudio.h>
 #include <config.h>
+#include <utils/thread_name.h>
 #include <core.h>
 #include <algorithm>
 #include <chrono>
@@ -302,6 +303,9 @@ private:
 
     static int callback(void* outputBuffer, void* inputBuffer, unsigned int nBufferFrames, double streamTime, RtAudioStreamStatus status, void* userData) {
         AudioSink* _this = (AudioSink*)userData;
+        // A thread e criada pelo RtAudio: o nome so pode ser dado de dentro do callback
+        static thread_local bool named = false;
+        if (!named) { utils::setThreadName("audio-cb"); named = true; }
         if (_this->nonBlockingAudio) {
             // ALSA invokes this on its real-time thread.  Waiting for the DSP
             // here causes an xrun cascade when a block arrives late.  Keep the
@@ -329,6 +333,7 @@ private:
 
     // Moves DSP blocks into the FIFO; ends when the packer's reader stops.
     void fifoWorkerLoop() {
+        utils::setThreadName("audio-fifo");
         fifo.clear();
         auto lastReport = std::chrono::steady_clock::now();
         JitterFifo<dsp::stereo_t>::Stats reported;

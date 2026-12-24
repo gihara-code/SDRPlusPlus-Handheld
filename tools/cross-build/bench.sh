@@ -78,6 +78,7 @@ if [ -z "$PID" ]; then echo "APP NAO ABRIU"; tail -40 "$GAMEDIR/log.txt"; tail -
 
   echo "=== medindo ${DUR} s  temp no inicio: $(temps)"
   snap '/proc/[0-9]*/stat' > "$OUT/run.a"; snap "/proc/$PID/task/*/stat" > "$OUT/thr.a"; c0=$(cpu_total); t0=$(now)
+  [ -z "${BENCH_THREADS:-}" ] || { bash /tmp/sdrpp-bench/threadstat.sh "$OUT/threads.txt" "$DUR" 2 0 & TPID=$!; }
   echo "t rss_kB mem_avail_kB cpu_khz gpu_hz cpu_mC gpu_mC" > "$OUT/samples.txt"
   end=$(awk -v a="$t0" -v d="$DUR" 'BEGIN{printf "%d", a+d}')
   while [ "$(now | cut -d. -f1)" -lt "$end" ] && [ -d "/proc/$PID" ]; do
@@ -88,6 +89,7 @@ if [ -z "$PID" ]; then echo "APP NAO ABRIU"; tail -40 "$GAMEDIR/log.txt"; tail -
   S=$(awk -v a="$t0" -v b="$t1" 'BEGIN{print b-a}')
   [ -d "/proc/$PID" ] || echo "AVISO: o app morreu durante a medicao"
   echo "janela: $S s  temp no fim: $(temps)"
+  [ -z "${BENCH_THREADS:-}" ] || { wait "$TPID"; echo "=== threads"; cat "$OUT/threads.txt"; echo "=== fim threads"; }
   echo "sistema: $(total_pct "$c0" "$c1")% dos 4 nucleos"
   echo "--- processos (% de um nucleo)"; delta "$OUT/run.a" "$OUT/run.b" "$S" | head -10
   echo "--- threads do sdrpp (% de um nucleo)"; delta "$OUT/thr.a" "$OUT/thr.b" "$S" | head -10

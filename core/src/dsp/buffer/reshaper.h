@@ -75,6 +75,7 @@ namespace dsp::buffer {
         }
 
         void loop() {
+            utils::setThreadName("fft-reshape");
             while (run() >= 0)
                 ;
         }
@@ -99,6 +100,7 @@ namespace dsp::buffer {
         }
 
         void bufferWorker() {
+            utils::setThreadName("fft-ring");
             T* buf = new T[_keep];
             bool delay = _skip < 0;
 

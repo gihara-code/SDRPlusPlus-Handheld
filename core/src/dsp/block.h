@@ -5,6 +5,7 @@
 #include <algorithm>
 #include "stream.h"
 #include "types.h"
+#include "../utils/thread_name.h"
 
 namespace dsp {
     class generic_block {
@@ -66,6 +67,7 @@ namespace dsp {
 
     protected:
         void workerLoop() {
+            utils::setThreadNameFromType(typeid(*this));
             while (run() >= 0) {}
         }
 

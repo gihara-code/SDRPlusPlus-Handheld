@@ -5,6 +5,7 @@
 #include <core.h>
 #include <gui/style.h>
 #include <config.h>
+#include <utils/thread_name.h>
 #include <gui/smgui.h>
 #include <rtl-sdr.h>
 #include <interfaces/source_control.h>
@@ -655,6 +656,8 @@ private:
     }
 
     void worker() {
+        // A conversao das amostras (asyncHandler) e os eventos da libusb rodam nesta thread
+        utils::setThreadName("rtlsdr-usb");
         rtlsdr_reset_buffer(openDev);
         rtlsdr_read_async(openDev, asyncHandler, this, 0, asyncCount);
     }
