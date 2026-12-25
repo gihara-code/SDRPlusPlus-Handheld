@@ -22,8 +22,9 @@ BUILD = REPO.parent / 'SDRPlusPlus-Handheld-build'
 CSV = REPO / 'docs' / 'optimization' / 'results.csv'
 FIELDS = ['date', 'device', 'label', 'commit', 'conf_hash', 'duration_s', 'startup_s', 'fps', 'cpu_pct',
           'system_pct', 'underruns_min', 'rss_mb', 'max_cpu_c', 'valid', 'notes']
-LAUNCHER = {'x55': 'SDR++ X55 Wayland.sh', 'r36s': 'SDR++ R36S Wayland.sh', 'airx': 'SDR++ Air X Wayland.sh'}
-EXP_NAME = {'x55': 'X55', 'r36s': 'R36S', 'airx': 'AirX'}
+LAUNCHER = {'x55': 'SDR++ X55 Wayland.sh', 'r36s': 'SDR++ R36S Wayland.sh', 'airx': 'SDR++ Air X Wayland.sh',
+            'rg35xxh': 'SDR++ RG35XX H Wayland.sh'}
+EXP_NAME = {'x55': 'X55', 'r36s': 'R36S', 'airx': 'AirX', 'rg35xxh': 'RG35XXH'}
 PORTS = '/storage/roms/ports'
 # RadioModule::DemodID
 MODES = {'nfm': 0, 'wfm': 1, 'am': 2, 'usb': 4, 'cw': 5, 'lsb': 6}

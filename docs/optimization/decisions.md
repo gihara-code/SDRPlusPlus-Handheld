@@ -49,6 +49,10 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
   mudanças que preservam a matemática; aproximações exigem critério próprio antes. Não cobrem PLL, `Delay`,
   matriz L/R, de-ênfase, `BroadcastFM` completo nem troca de taps em execução. Não rodaram em aparelho.
 
+## RG35XX H
+- **2026-12-25 - Primeiro teste no aparelho** (ex-item 18): abre, recebe FM a 30 fps e 0 falhas de áudio em 3 min.
+  Números em `baseline.md`. O áudio não foi ouvido.
+
 ## Descartado
 - **"GLES/Wayland reduz a CPU" no X55:** falso; 202,7% contra 206,0%.
 - **FFT menor (2048 a 10/s) como forma de poupar CPU** (versão antiga, X55): 218,6% contra 206,0%.

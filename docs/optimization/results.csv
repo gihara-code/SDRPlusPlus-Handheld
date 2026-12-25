@@ -9,3 +9,5 @@ date,device,label,commit,conf_hash,duration_s,startup_s,fps,cpu_pct,system_pct,u
 2026-12-23,x55,antiga-1024ksps,8d8f499,,127.17,4.9,60,191.2,67.0,20.5,226,65.0,yes,versao instalada com config alterada
 2026-12-23,x55,antiga-sem-waterfall,8d8f499,,127.28,4.9,60,202.6,69.7,22.5,275,66.9,yes,versao instalada com config alterada
 2026-12-23,x55,antiga-economico,8d8f499,,126.96,5.1,30,184.1,62.4,0.0,313,63.3,yes,versao instalada com config alterada
+2026-12-25,rg35xxh,primeira-abertura,r36s-0.7-18-gf29480a-dirty,padrao,40.54,2.4,29,87.4,28.2,0.0,326,44.6,yes,
+2026-12-25,rg35xxh,padrao-fm-estereo,r36s-0.7-18-gf29480a-dirty,padrao,182.21,1.9,30,93.1,31.0,0.0,349,46.3,yes,modo=wfm threads; 104.1 MHz (ajuste para 101.5 nao aplicou); pacote do commit 40e9734

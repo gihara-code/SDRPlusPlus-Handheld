@@ -28,9 +28,37 @@ Threads (% de um núcleo): DSP principal 46, segunda DSP 22, interface 18, outra
 A baseline usou a configuração do usuário. `bench.py` passa a fixar uma cópia (`conf.bench`) na pasta
 experimental; a primeira rodada por ele deve confirmar esta referência.
 
-## R36S (RK3326, Cortex-A35, 640x480) - sem baseline
-Só um teste de abertura, sem RTL-SDR: 30 fps, 15% de CPU. Não serve como referência.
-A única porta USB está com o Wi-Fi: medir com rádio exige hub USB.
+## R36S (RK3326, Cortex-A35, 640x480) - referência provisória, sem baseline do `bench.py`
+Perfil gravado no aparelho (`profile-install`/`profile-fetch`), 2026-12-24, depois do filtro de canal no
+reamostrador (commit 40e9734): FM estéreo com RDS, 1,024 MS/s, FFT **2048**, ~10 min. Detalhes em `threads.md`.
+
+| Métrica | Valor |
+|---|---|
+| fps | 30 |
+| Soma das threads | 160,5% de um núcleo |
+| `BroadcastFM` / `RxVFO` / interface | 57,4 / 36,0 / 11,4% |
+| Falhas de áudio por minuto | 0 |
+| Temperatura máxima | 81,9 °C |
+| Clock | 1296 MHz em 52/52 amostras |
+
+Falta: RSS, e o padrão atual de FFT 8192. A única porta USB é dividida entre Wi-Fi e rádio: `bench.py run`
+(precisa de rede) exige hub USB; o perfil acima não.
 
 ## Mangmi Air X (SD662, Cortex-A73) - sem baseline
 Nunca acessado a partir deste PC.
+
+## RG35XX H (H700, Cortex-A53, 640x480, ROCKNIX) - referência atual
+Rótulo `padrao-fm-estereo` (pacote do commit 40e9734), 180 s, 2026-12-25: FM estéreo com RDS, 104,1 MHz,
+FC0013, 1,024 MS/s, FFT 8192 a 10/s, com `--threads --perf`.
+
+| Métrica | Valor |
+|---|---|
+| fps | 30 |
+| CPU do processo | 93,1% de um núcleo |
+| CPU do sistema (4 núcleos) | 31,0% |
+| Falhas de áudio por minuto | 0 |
+| RSS | 349 MB |
+| Temperatura máxima da CPU | 46,3 °C (clock médio 1416 MHz) |
+| Partida até o áudio | 1,9 s |
+
+Threads: `BroadcastFM` 33,4%, interface 20,4%, `RxVFO` 19,1%.
