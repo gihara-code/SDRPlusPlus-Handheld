@@ -488,6 +488,23 @@ void HandheldUI::showToast(const std::string& message) {
     toastUntil = ImGui::GetTime() + 1.5;
 }
 
+void HandheldUI::updateBattery() {
+    constexpr int LOW = 15;
+    double now = ImGui::GetTime();
+    if (now < batteryReadAt) { return; }
+    batteryReadAt = now + 10.0;
+    // The override lets the low battery path be tested without draining one.
+    const char* root = std::getenv("SDRPP_BATTERY_DIR");
+    battery = handheld::readBattery(root ? root : "/sys/class/power_supply");
+    // Warn once per discharge; rearm on the charger or well above the limit.
+    if (!battery.present || battery.charging || battery.percent > LOW + 5) { batteryLowWarned = false; }
+    else if (battery.discharging && battery.percent <= LOW && !batteryLowWarned) {
+        batteryLowWarned = true;
+        showToast(formatText("LOW BATTERY %d%%", battery.percent));
+        toastUntil = now + 6.0;
+    }
+}
+
 void HandheldUI::tuneSteps(int count) {
     if (!count) { return; }
     // Manual tuning takes over from the scanner.
@@ -1628,6 +1645,7 @@ void HandheldUI::draw() {
         if (screen == frameScreen && input.tapped(Action::Menu)) { openScreen(Screen::Main, false); }
     }
     if (!enabled) { return; }
+    updateBattery();
 
     widgets::Layout layout = widgets::makeLayout(fontScale);
     bool panelOpen = screen != Screen::Main;
@@ -1719,6 +1737,32 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     float volumeWidth = widgets::textSize(text, volume).x;
     widgets::drawText(draw, text, ImVec2(right - volumeWidth, textY), muted || !audio ? widgets::COLOR_BAD : widgets::COLOR_TEXT, volume);
     right -= volumeWidth + layout.px(24.0f);
+
+    if (battery.present) {
+        ImU32 color = battery.charging ? widgets::COLOR_GOOD : (battery.percent <= 15 ? widgets::COLOR_BAD : widgets::COLOR_TEXT);
+        float nub = layout.px(3.0f);
+        ImVec2 size(layout.px(30.0f), layout.px(15.0f));
+        ImVec2 bodyMin(right - nub - size.x, min.y + (height - size.y) * 0.5f);
+        ImVec2 bodyMax(bodyMin.x + size.x, bodyMin.y + size.y);
+        float border = std::max(1.0f, layout.px(2.0f));
+        draw->AddRect(bodyMin, bodyMax, color, layout.px(3.0f), 0, border);
+        draw->AddRectFilled(ImVec2(bodyMax.x, bodyMin.y + size.y * 0.3f), ImVec2(bodyMax.x + nub, bodyMax.y - size.y * 0.3f), color);
+        float inset = border + std::max(1.0f, layout.px(1.0f));
+        float fill = (size.x - 2.0f * inset) * battery.percent / 100.0f;
+        draw->AddRectFilled(ImVec2(bodyMin.x + inset, bodyMin.y + inset), ImVec2(bodyMin.x + inset + fill, bodyMax.y - inset), color);
+        if (battery.charging) {
+            // Lightning bolt over the body.
+            ImVec2 mid((bodyMin.x + bodyMax.x) * 0.5f, (bodyMin.y + bodyMax.y) * 0.5f);
+            float w = layout.px(6.0f), h = size.y * 0.65f;
+            draw->AddTriangleFilled(ImVec2(mid.x + w * 0.5f, mid.y - h), ImVec2(mid.x - w, mid.y + h * 0.15f), ImVec2(mid.x + w * 0.2f, mid.y + h * 0.15f), widgets::COLOR_TEXT);
+            draw->AddTriangleFilled(ImVec2(mid.x - w * 0.5f, mid.y + h), ImVec2(mid.x + w, mid.y - h * 0.15f), ImVec2(mid.x - w * 0.2f, mid.y - h * 0.15f), widgets::COLOR_TEXT);
+        }
+        right = bodyMin.x - layout.px(8.0f);
+        std::string percent = formatText("%d%%", battery.percent);
+        float percentWidth = widgets::textSize(text, percent).x;
+        widgets::drawText(draw, text, ImVec2(right - percentWidth, textY), color, percent);
+        right -= percentWidth + layout.px(24.0f);
+    }
 
     if (showSMeter) {
         float snr = gui::waterfall.selectedVFOSNR;

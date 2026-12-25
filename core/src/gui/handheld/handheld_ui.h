@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio_output_controls.h"
+#include "battery.h"
 #include "controller_input.h"
 #include "handheld_widgets.h"
 #include "radio_controls.h"
@@ -119,6 +120,7 @@ private:
     void changeVolume(int direction);
     void toggleMute();
     void showToast(const std::string& message);
+    void updateBattery();
 
     // Scanner: seek, scan and band sweep run in the background, whatever
     // screen is open, and show their state in the top bar.
@@ -276,4 +278,7 @@ private:
 
     std::string toast;
     double toastUntil = 0.0;
+    handheld::Battery battery;
+    double batteryReadAt = 0.0;
+    bool batteryLowWarned = false;
 };
