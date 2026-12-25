@@ -42,8 +42,21 @@ reamostrador (commit 40e9734): FM estéreo com RDS, 1,024 MS/s, FFT **2048**, ~1
 Falta: RSS, e o padrão atual de FFT 8192. A única porta USB é dividida entre Wi-Fi e rádio: `bench.py run`
 (precisa de rede) exige hub USB; o perfil acima não.
 
-## Mangmi Air X (SD662, Cortex-A73) - sem baseline
-Nunca acessado a partir deste PC.
+## Mangmi Air X (SD662, Cortex-A73, 1920x1080) - referência atual
+Rótulo `dsp-40e9734` (pacote do commit 40e9734, instalação EXP), 183 s, 2026-12-25: FM estéreo com RDS,
+100,0 MHz (configuração copiada de `sdrpp-airx`), 2,4 MS/s, FFT 8192 a 15/s, `maxFrameRate` 0, com `--perf`.
+
+| Métrica | Valor |
+|---|---|
+| fps | 60 |
+| CPU do processo | 58,3% de um núcleo |
+| CPU do sistema | 12,3% |
+| Falhas de áudio por minuto | 0 |
+| RSS | 311 MB |
+| Temperatura máxima da CPU | 60,6 °C (clock médio 2016 MHz) |
+| Partida até o áudio | 1,5 s |
+
+Threads (% de um núcleo): `BroadcastFM` 14,6, interface 13,1, `RxVFO` 11,0, `rtlsdr-usb` 4,2.
 
 ## RG35XX H (H700, Cortex-A53, 640x480, ROCKNIX) - referência atual
 Rótulo `padrao-fm-estereo` (pacote do commit 40e9734), 180 s, 2026-12-25: FM estéreo com RDS, 104,1 MHz,
