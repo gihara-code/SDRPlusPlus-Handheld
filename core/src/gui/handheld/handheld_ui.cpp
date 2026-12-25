@@ -1735,10 +1735,14 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     std::string stream = audioStreamName();
     bool audio = sigpath::sinkManager.streamExists(stream);
     bool muted = audio && sigpath::sinkManager.getStreamMuted(stream);
-    std::string volume = !audio ? "NO AUDIO" : (muted ? "MUTE" : formatText("VOL %.0f%%", sigpath::sinkManager.getStreamVolume(stream) * 100.0f));
-    float volumeWidth = widgets::textSize(text, volume).x;
-    widgets::drawText(draw, text, ImVec2(right - volumeWidth, textY), muted || !audio ? widgets::COLOR_BAD : widgets::COLOR_TEXT, volume);
-    right -= volumeWidth + layout.px(24.0f);
+    // Volume belongs to the system, so only the states that explain silence
+    // are shown.
+    if (!audio || muted) {
+        std::string silence = !audio ? "NO AUDIO" : "MUTE";
+        float silenceWidth = widgets::textSize(text, silence).x;
+        widgets::drawText(draw, text, ImVec2(right - silenceWidth, textY), widgets::COLOR_BAD, silence);
+        right -= silenceWidth + layout.px(24.0f);
+    }
 
     std::string mode = radio.available() ? radio.modeName() : "---";
     std::string frequency;
