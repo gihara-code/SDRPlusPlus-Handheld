@@ -496,12 +496,14 @@ void HandheldUI::updateBattery() {
     // The override lets the low battery path be tested without draining one.
     const char* root = std::getenv("SDRPP_BATTERY_DIR");
     battery = handheld::readBattery(root ? root : "/sys/class/power_supply");
-    // Warn once per discharge; rearm on the charger or well above the limit.
-    if (!battery.present || battery.charging || battery.percent > LOW + 5) { batteryLowWarned = false; }
+    // Warn once, and again only after charging well above the limit, so a weak
+    // charger that keeps dropping out does not repeat it.
+    if (!battery.present || battery.percent > LOW + 5) { batteryLowWarned = false; }
     else if (battery.discharging && battery.percent <= LOW && !batteryLowWarned) {
         batteryLowWarned = true;
-        showToast(formatText("LOW BATTERY %d%%", battery.percent));
-        toastUntil = now + 6.0;
+        // Kept apart from the toast so volume or tuning messages cannot replace it.
+        batteryWarning = formatText("LOW BATTERY %d%%", battery.percent);
+        batteryWarningUntil = now + 6.0;
     }
 }
 
@@ -1738,7 +1740,47 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     widgets::drawText(draw, text, ImVec2(right - volumeWidth, textY), muted || !audio ? widgets::COLOR_BAD : widgets::COLOR_TEXT, volume);
     right -= volumeWidth + layout.px(24.0f);
 
-    if (battery.present) {
+    std::string mode = radio.available() ? radio.modeName() : "---";
+    std::string frequency;
+    if (showFrequency) {
+        // kHz resolution unless the tuning needs Hz.
+        long long hz = std::llround(gui::mainWindow.getTunedFrequency());
+        frequency = hz >= 1000000
+            ? formatText(hz % 1000 ? "%.6f MHz" : "%.3f MHz", hz / 1000000.0)
+            : formatText(hz % 1000 ? "%.3f kHz" : "%.0f kHz", hz / 1000.0);
+    }
+    float snr = gui::waterfall.selectedVFOSNR;
+    std::string snrText = formatText("SNR %.0f dB", snr);
+    std::string percent = formatText("%d%%", battery.percent);
+
+    // When the bar is too narrow, drop the battery percentage first, then the
+    // SNR meter, then the battery icon.
+    // Widths that change with the readings are reserved at their widest, so the
+    // bar does not flicker between layouts.
+    bool playing = gui::mainWindow.isPlaying();
+    std::string state = playing ? "RX" : "STOPPED";
+    std::string status = scanner.running() ? scanStatus() : "";
+    float leftWidth = layout.px(12.0f) + widgets::textSize(text, mode).x + layout.px(36.0f) +
+        widgets::textSize(text, state).x + layout.px(16.0f);
+    if (showFrequency) { leftWidth += widgets::textSize(text, frequency).x + layout.px(16.0f); }
+    if (input.mouseModeActive()) { leftWidth += widgets::textSize(layout.small, "MOUSE").x + layout.px(36.0f); }
+    if (!status.empty()) {
+        leftWidth += std::max(widgets::textSize(layout.small, status).x, widgets::textSize(layout.small, "SWEEP 100%").x) + layout.px(40.0f);
+    }
+    float room = right - (min.x + leftWidth);
+    float iconSpace = layout.px(57.0f);
+    float percentSpace = widgets::textSize(text, "100%").x + layout.px(8.0f);
+    float snrSpace = widgets::textSize(text, "SNR 88 dB").x + layout.px(154.0f);
+    bool showIcon = battery.present;
+    bool showSnr = showSMeter;
+    bool showPercent = showIcon && iconSpace + percentSpace + (showSnr ? snrSpace : 0.0f) <= room;
+    if (showSnr && (showIcon ? iconSpace : 0.0f) + snrSpace > room) {
+        showSnr = false;
+        showPercent = showIcon && iconSpace + percentSpace <= room;
+    }
+    if (showIcon && iconSpace > room) { showIcon = false; }
+
+    if (showIcon) {
         ImU32 color = battery.charging ? widgets::COLOR_GOOD : (battery.percent <= 15 ? widgets::COLOR_BAD : widgets::COLOR_TEXT);
         float nub = layout.px(3.0f);
         ImVec2 size(layout.px(30.0f), layout.px(15.0f));
@@ -1757,15 +1799,16 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
             draw->AddTriangleFilled(ImVec2(mid.x + w * 0.5f, mid.y - h), ImVec2(mid.x - w, mid.y + h * 0.15f), ImVec2(mid.x + w * 0.2f, mid.y + h * 0.15f), widgets::COLOR_TEXT);
             draw->AddTriangleFilled(ImVec2(mid.x - w * 0.5f, mid.y + h), ImVec2(mid.x + w, mid.y - h * 0.15f), ImVec2(mid.x - w * 0.2f, mid.y - h * 0.15f), widgets::COLOR_TEXT);
         }
-        right = bodyMin.x - layout.px(8.0f);
-        std::string percent = formatText("%d%%", battery.percent);
-        float percentWidth = widgets::textSize(text, percent).x;
-        widgets::drawText(draw, text, ImVec2(right - percentWidth, textY), color, percent);
-        right -= percentWidth + layout.px(24.0f);
+        right = bodyMin.x;
+        if (showPercent) {
+            float percentWidth = widgets::textSize(text, percent).x;
+            right -= percentWidth + layout.px(8.0f);
+            widgets::drawText(draw, text, ImVec2(right, textY), color, percent);
+        }
+        right -= layout.px(24.0f);
     }
 
-    if (showSMeter) {
-        float snr = gui::waterfall.selectedVFOSNR;
+    if (showSnr) {
         float barWidth = layout.px(120.0f);
         float barHeight = layout.px(12.0f);
         ImVec2 barMin(right - barWidth, min.y + (height - barHeight) * 0.5f);
@@ -1777,21 +1820,15 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
                 snr >= scannerThreshold ? widgets::COLOR_GOOD : widgets::COLOR_ACCENT, layout.px(4.0f));
         }
         right -= barWidth + layout.px(10.0f);
-        std::string snrText = formatText("SNR %.0f dB", snr);
         float snrWidth = widgets::textSize(text, snrText).x;
         widgets::drawText(draw, text, ImVec2(right - snrWidth, textY), widgets::COLOR_TEXT, snrText);
         right -= snrWidth + layout.px(24.0f);
     }
 
     float x = min.x + layout.px(12.0f);
-    x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, radio.available() ? radio.modeName() : "---",
+    x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, mode,
         widgets::COLOR_ACCENT, IM_COL32(6, 22, 30, 255)) + layout.px(12.0f);
     if (showFrequency) {
-        // kHz resolution unless the tuning needs Hz.
-        long long hz = std::llround(gui::mainWindow.getTunedFrequency());
-        std::string frequency = hz >= 1000000
-            ? formatText(hz % 1000 ? "%.6f MHz" : "%.3f MHz", hz / 1000000.0)
-            : formatText(hz % 1000 ? "%.3f kHz" : "%.0f kHz", hz / 1000.0);
         widgets::drawText(draw, text, ImVec2(x, textY), widgets::COLOR_TEXT, frequency, right);
         x += widgets::textSize(text, frequency).x + layout.px(16.0f);
         std::string station = rdsShown() ? rdsInfo().name : "";
@@ -1804,14 +1841,11 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
         x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, "MOUSE",
             widgets::COLOR_WARN, IM_COL32(40, 26, 0, 255)) + layout.px(12.0f);
     }
-    bool playing = gui::mainWindow.isPlaying();
-    std::string state = playing ? "RX" : "STOPPED";
     // On a narrow bar the items that do not fit are left out.
     if (x + widgets::textSize(text, state).x <= right) {
         widgets::drawText(draw, text, ImVec2(x, textY), playing ? widgets::COLOR_GOOD : widgets::COLOR_TEXT_DIM, state);
         x += widgets::textSize(text, state).x + layout.px(16.0f);
     }
-    std::string status = scanner.running() ? scanStatus() : "";
     if (!status.empty() && x + widgets::textSize(layout.small, status).x + layout.px(24.0f) <= right) {
         x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, status,
             widgets::COLOR_WARN, IM_COL32(40, 26, 0, 255)) + layout.px(16.0f);
@@ -2014,22 +2048,27 @@ void HandheldUI::drawPanel(const widgets::Layout& layout, const Panel& panel) {
 }
 
 void HandheldUI::drawToast(const widgets::Layout& layout) {
-    if (toast.empty() || ImGui::GetTime() >= toastUntil) { return; }
-    widgets::TextStyle text = layout.body;
-    ImVec2 size = widgets::textSize(text, toast);
-    float paddingX = layout.px(24.0f);
-    float paddingY = layout.px(12.0f);
-    // Long messages shrink to fit a narrow screen.
-    float room = layout.display.x - layout.px(20.0f) - paddingX * 2.0f;
-    if (size.x > room && size.x > 0.0f) {
-        text.size *= std::max(0.6f, room / size.x);
-        size = widgets::textSize(text, toast);
-    }
     float bottom = layout.display.y - ((enabled && showHints) ? layout.hintsHeight() : 0.0f) - layout.px(24.0f);
-    ImVec2 min((layout.display.x - size.x) * 0.5f - paddingX, bottom - size.y - paddingY * 2.0f);
-    ImVec2 max(min.x + size.x + paddingX * 2.0f, bottom);
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled(min, max, IM_COL32(15, 20, 25, 238), layout.px(10.0f));
-    draw->AddRect(min, max, widgets::COLOR_ACCENT, layout.px(10.0f), 0, std::max(1.0f, layout.px(2.0f)));
-    widgets::drawText(draw, text, ImVec2(min.x + paddingX, min.y + paddingY), widgets::COLOR_TEXT, toast);
+    // Draws one box above bottom and moves bottom to just over it.
+    auto box = [&](const std::string& message, ImU32 border) {
+        widgets::TextStyle text = layout.body;
+        ImVec2 size = widgets::textSize(text, message);
+        float paddingX = layout.px(24.0f);
+        float paddingY = layout.px(12.0f);
+        // Long messages shrink to fit a narrow screen.
+        float room = layout.display.x - layout.px(20.0f) - paddingX * 2.0f;
+        if (size.x > room && size.x > 0.0f) {
+            text.size *= std::max(0.6f, room / size.x);
+            size = widgets::textSize(text, message);
+        }
+        ImVec2 min((layout.display.x - size.x) * 0.5f - paddingX, bottom - size.y - paddingY * 2.0f);
+        ImVec2 max(min.x + size.x + paddingX * 2.0f, bottom);
+        draw->AddRectFilled(min, max, IM_COL32(15, 20, 25, 238), layout.px(10.0f));
+        draw->AddRect(min, max, border, layout.px(10.0f), 0, std::max(1.0f, layout.px(2.0f)));
+        widgets::drawText(draw, text, ImVec2(min.x + paddingX, min.y + paddingY), widgets::COLOR_TEXT, message);
+        bottom = min.y - layout.px(8.0f);
+    };
+    if (!toast.empty() && ImGui::GetTime() < toastUntil) { box(toast, widgets::COLOR_ACCENT); }
+    if (ImGui::GetTime() < batteryWarningUntil) { box(batteryWarning, widgets::COLOR_BAD); }
 }

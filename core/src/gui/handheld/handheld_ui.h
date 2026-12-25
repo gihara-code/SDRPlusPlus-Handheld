@@ -281,4 +281,6 @@ private:
     handheld::Battery battery;
     double batteryReadAt = 0.0;
     bool batteryLowWarned = false;
+    std::string batteryWarning;
+    double batteryWarningUntil = 0.0;
 };
