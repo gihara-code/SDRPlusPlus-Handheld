@@ -7,26 +7,24 @@ FM estéreo em 101,5 MHz, RTL2832U (FC0013), 2,4 MS/s, FFT 8192 a 15/s, `maxFram
 CPU em % de **um** núcleo. A temperatura depende da ordem das rodadas.
 
 ## X55 (RK3566, Cortex-A55, 1280x720) - referência atual
-Rótulo `gles-neon` (commit 5634672: GLES + Wayland + VOLK 3.1.2 NEON), 183 s, 2026-12-23.
+Rótulo `dsp-40e9734` (pacote do commit 40e9734, instalação EXP), 183 s, 2026-12-25, FM estéreo com RDS em
+104,4 MHz (configuração copiada de `sdrpp-x55-gles`), com `--perf`.
 
-| Métrica | Valor |
-|---|---|
-| fps | 60 |
-| CPU do processo | 136,8% |
-| CPU do sistema (4 núcleos) | 54,2% |
-| Falhas de áudio por minuto | 0 |
-| RSS | 310 MB |
-| Temperatura máxima da CPU | 63,3 °C |
-| Partida até o áudio | 1,5 s |
+| Métrica | Valor | Anterior (`gles-neon`, 5634672) |
+|---|---|---|
+| fps | 60 | 60 |
+| CPU do processo | 106,5% | 136,8% |
+| CPU do sistema (4 núcleos) | 45,5% | 54,2% |
+| Falhas de áudio por minuto | 0 | 0 |
+| RSS | 241 MB | 310 MB |
+| Temperatura máxima da CPU | 48,9 °C | 63,3 °C (depende da ordem das rodadas) |
+| Partida até o áudio | 1,5 s | 1,5 s |
 
-Threads (% de um núcleo): DSP principal 46, segunda DSP 22, interface 18, outras 9 e 9, mali-cmar 5.
+Threads (% de um núcleo): `BroadcastFM` 26,3, `RxVFO` 18,2, interface 17,6, `rtlsdr-usb` 8,8, mali-cmar 5,3.
+A anterior usou 101,5 MHz e a configuração do usuário. A causa da queda de RSS não foi investigada.
 
-`perf`, 20 s: `volk_32fc_x2_dot_prod_32fc_neon` 15,2%; `volk_32f_x2_dot_prod_32f_neonopts` 12,4%;
-`volk_32fc_32f_dot_prod_32fc_neon_unroll` 11,6%; `volk_32fc_32f_dot_prod_32fc_a_neon` 6,9%;
-`atan2f` 2,6%; `ImDrawList::AddPolyline` 2,3%.
-
-A baseline usou a configuração do usuário. `bench.py` passa a fixar uma cópia (`conf.bench`) na pasta
-experimental; a primeira rodada por ele deve confirmar esta referência.
+`perf`, 20 s: `volk_32fc_32f_dot_prod_32fc` 28% (duas variantes NEON); `volk_32f_x2_dot_prod_32f` 4,4%;
+`atan2f` 3,2%; `ImDrawList::AddPolyline` 3,0%.
 
 ## R36S (RK3326, Cortex-A35, 640x480) - referência provisória, sem baseline do `bench.py`
 Perfil gravado no aparelho (`profile-install`/`profile-fetch`), 2026-12-24, depois do filtro de canal no
