@@ -31,7 +31,7 @@ cxx gamepad-mappings $T/test_gamepad_mappings.cpp $H/gamepad_mappings.cpp $H/evd
 run gamepad-mappings
 
 # Toda dependencia de cada binario do pacote precisa resolver (pacote + sysroot).
-for dev in r36s x55 airx; do
+for dev in r36s x55 airx rg35xxh; do
   P="$BUILD/dist-gles-$dev/package/sdrpp-$dev"
   [ -d "$P" ] || { echo "PULADO: pacote $dev nao montado"; continue; }
   for f in "$P/sdrpp.aarch64" "$P"/modules/*.so; do

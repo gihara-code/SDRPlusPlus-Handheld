@@ -4,7 +4,8 @@ import sys
 DEV = sys.argv[1]
 CFG = {'x55':('X55','Powkiddy X55, RK3566 Cortex-A55, 1280x720','ports/x55','SDR++ X55 Wayland.sh'),
        'airx':('Air X','Mangmi Air X, SD662 Cortex-A73','ports/x55','SDR++ Air X Wayland.sh'),
-       'r36s':('R36S','R36S, RK3326 Cortex-A35, 640x480','ports/r36s','SDR++ R36S Wayland.sh')}[DEV]
+       'r36s':('R36S','R36S, RK3326 Cortex-A35, 640x480','ports/r36s','SDR++ R36S Wayland.sh'),
+       'rg35xxh':('RG35XX H','Anbernic RG35XX H, H700 Cortex-A53, 640x480','ports/r36s','SDR++ RG35XX H Wayland.sh')}[DEV]
 LABEL, CPU, PORTDIR, LAUNCHER = CFG
 import hashlib, json, re, shutil, subprocess, zipfile
 from pathlib import Path

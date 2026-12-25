@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Compila, empacota e testa um aparelho, imprimindo so o resumo. Roda no WSL como root:
-#   wsl -d Ubuntu -u root --cd <raiz do repo> -- bash tools/optimization/build.sh <x55|r36s|airx>
+#   wsl -d Ubuntu -u root --cd <raiz do repo> -- bash tools/optimization/build.sh <x55|r36s|airx|rg35xxh>
 set -uo pipefail
-DEV=${1:?uso: build.sh <x55|r36s|airx>}
-case $DEV in x55|r36s|airx) ;; *) echo "aparelho desconhecido: $DEV"; exit 2 ;; esac
+DEV=${1:?uso: build.sh <x55|r36s|airx|rg35xxh>}
+case $DEV in x55|r36s|airx|rg35xxh) ;; *) echo "aparelho desconhecido: $DEV"; exit 2 ;; esac
 CB="$(cd "$(dirname "$0")/../cross-build" && pwd)"
 LOG=/opt/x55/work/opt-logs; mkdir -p "$LOG"
 
