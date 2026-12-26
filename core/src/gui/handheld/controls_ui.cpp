@@ -300,6 +300,11 @@ void HandheldUI::selectProfile(int direction) {
         core::configManager.release();
         config = saved.is_object() && saved.contains("custom") ? handheld::fromJson(saved["custom"]) : input.controls();
     }
+    if (next != "custom") {
+        // Which physical button is A does not depend on the profile picked.
+        config.swapAB = input.controls().swapAB;
+        config.swapXY = input.controls().swapXY;
+    }
     config.profile = next;
     applyControls(config);
 }
@@ -308,8 +313,17 @@ const handheld::ProfileInfo& HandheldUI::profileInUse() const {
     return handheld::effectiveProfile(input.controls().profile, detectedProfile);
 }
 
+// The button to press on the device for that logical one: the swaps undone.
+handheld::Button HandheldUI::printed(handheld::Button button) const {
+    using handheld::Button;
+    const handheld::ControlConfig& config = input.controls();
+    if (config.swapAB && (button == Button::A || button == Button::B)) { return button == Button::A ? Button::B : Button::A; }
+    if (config.swapXY && (button == Button::X || button == Button::Y)) { return button == Button::X ? Button::Y : Button::X; }
+    return button;
+}
+
 std::string HandheldUI::buttonLabel(Function function) const {
-    return handheld::buttonName(input.controls().binding(function));
+    return handheld::buttonName(printed(input.controls().binding(function)));
 }
 
 void HandheldUI::startCapture(int function, int shortcut) {

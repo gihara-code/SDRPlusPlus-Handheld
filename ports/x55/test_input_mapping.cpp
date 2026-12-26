@@ -161,7 +161,54 @@ static void testProfiles() {
     assert(buttonDescription(Button::A, profiles()[4]) == "A (BOTTOM)");
 }
 
+static void testReviewFixes() {
+    // Select + Start closes the app and L1 + R1 restores: never shortcuts.
+    ControlConfig config;
+    assert(!setShortcut(config, Shortcut::Scan, { Button::Select, Button::Start }));
+    assert(!setShortcut(config, Shortcut::Scan, { Button::Start, Button::Select }));
+    assert(!chordProblem(config, { Button::L1, Button::R1 }).empty());
+
+    // A single button and a combination starting with it replace each other.
+    Shortcut replaced = Shortcut::Count;
+    assert(setShortcut(config, Shortcut::Scan, { Button::None, Button::L3 }));
+    assert(setShortcut(config, Shortcut::Mute, { Button::L3, Button::A }, &replaced));
+    assert(replaced == Shortcut::Scan && !config.shortcuts[(int)Shortcut::Scan].assigned());
+    assert(setShortcut(config, Shortcut::Scan, { Button::None, Button::L3 }, &replaced));
+    assert(replaced == Shortcut::Mute);
+
+    // A combination wins over a single shortcut on its last button, whatever
+    // their order.
+    assert(setShortcut(config, Shortcut::Record, { Button::None, Button::L3 }));
+    assert(setShortcut(config, Shortcut::SpectrumView, { Button::Select, Button::L3 }));
+    InputMapper mapper;
+    mapper.setConfig(config);
+    mapper.update(held({ Button::Select }), 0.02f);
+    InputMapper::Frame frame = mapper.update(held({ Button::Select, Button::L3 }), 0.02f);
+    assert(fired(frame, Shortcut::SpectrumView) && !fired(frame, Shortcut::Record));
+    assert(frame.chordUsed[(int)Function::Mute]);
+
+    // A swap turned on with A held does not turn that press into B.
+    InputMapper swapping;
+    assert(on(swapping.update(held({ Button::A }), 0.02f), Function::Confirm));
+    ControlConfig swapped;
+    swapped.swapAB = true;
+    swapping.setConfig(swapped);
+    frame = swapping.update(held({ Button::A }), 0.02f);
+    assert(!on(frame, Function::Confirm) && !on(frame, Function::Back));
+    swapping.update(held({}), 0.02f);
+    assert(on(swapping.update(held({ Button::A }), 0.02f), Function::Back));
+
+    // Once L1 and R1 are both down they do nothing else.
+    InputMapper restoring;
+    restoring.update(held({ Button::L1 }), 0.02f);
+    frame = restoring.update(held({ Button::L1, Button::R1 }), 0.02f);
+    assert(!on(frame, Function::MemoryPrevious) && !on(frame, Function::SeekUp));
+    frame = restoring.update(held({ Button::R1 }), 0.02f);
+    assert(!on(frame, Function::SeekUp));
+}
+
 int main() {
+    testReviewFixes();
     testDefaults();
     testSwaps();
     testBinding();

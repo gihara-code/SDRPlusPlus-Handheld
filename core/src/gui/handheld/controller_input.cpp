@@ -207,6 +207,8 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
             suppressed[(size_t)action] = true;
             values[(size_t)action] = false;
         };
+        // Every button is just being tried out on the test screen.
+        if (testing) { values[(size_t)Action::MouseToggle] = false; }
         bool toggle = edge(Action::MouseToggle);
         if (mouseMode) {
             bool leave = toggle;

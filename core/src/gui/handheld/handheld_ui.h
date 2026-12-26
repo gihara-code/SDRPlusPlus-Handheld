@@ -199,6 +199,8 @@ private:
     void runScript();
     const handheld::ProfileInfo& profileInUse() const;
     std::string buttonLabel(handheld::Function function) const;
+    handheld::Button printed(handheld::Button button) const;
+    std::vector<handheld::widgets::Hint> boundHints(std::vector<handheld::widgets::Hint> hints) const;
     Panel controlsPanel();
     Panel mappingPanel();
     Panel shortcutsPanel();

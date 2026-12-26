@@ -50,6 +50,7 @@ public:
     bool connected() const { return gamepadConnected; }
     // Button profile, swaps, bindings and shortcuts. Physical controls only
     // reach the rest of the program through them.
+    void setTesting(bool value) { testing = value; }
     void setControls(const ControlConfig& config) { mapper.setConfig(config); }
     const ControlConfig& controls() const { return mapper.configuration(); }
     // The shortcut's button or combination was pressed in this frame.
@@ -117,6 +118,7 @@ private:
 
     std::array<ButtonState, static_cast<size_t>(Action::Count)> buttons{};
     InputMapper mapper;
+    bool testing = false;
     ButtonSet injected;
     std::array<bool, SHORTCUT_COUNT> shortcutsFired{};
     float rawLeftX = 0.0f;

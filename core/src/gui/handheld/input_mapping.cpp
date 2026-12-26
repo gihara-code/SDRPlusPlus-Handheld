@@ -115,6 +115,11 @@ Function functionAt(const ControlConfig& config, Button button) {
 
 std::string chordProblem(const ControlConfig& config, const Chord& chord) {
     if (!chord.assigned()) { return ""; }
+    auto is = [&](Button a, Button b) {
+        return (chord.modifier == a && chord.button == b) || (chord.modifier == b && chord.button == a);
+    };
+    if (is(Button::Select, Button::Start)) { return "SELECT + START CLOSES THE APP"; }
+    if (is(Button::L1, Button::R1)) { return "L1 + R1 RESTORES THE CONTROLS"; }
     if (chord.modifier == Button::None) {
         if (!isBindable(chord.button)) { return "THE D-PAD NEEDS A SECOND BUTTON"; }
         Function used = functionAt(config, chord.button);
@@ -155,7 +160,13 @@ bool setShortcut(ControlConfig& config, Shortcut shortcut, const Chord& chord, S
     if (replaced) { *replaced = Shortcut::Count; }
     if (!chordProblem(config, chord).empty()) { return false; }
     for (int i = 0; chord.assigned() && i < SHORTCUT_COUNT; ++i) {
-        if (i != (int)shortcut && config.shortcuts[i] == chord) {
+        const Chord& other = config.shortcuts[i];
+        // A single button that also starts another combination would fire
+        // as soon as that combination is begun.
+        bool clash = other == chord || (other.assigned() &&
+            ((chord.modifier == Button::None && other.modifier == chord.button) ||
+             (other.modifier == Button::None && chord.modifier == other.button)));
+        if (i != (int)shortcut && clash) {
             config.shortcuts[i] = Chord();
             if (replaced) { *replaced = (Shortcut)i; }
         }
@@ -258,6 +269,7 @@ InputMapper::Frame InputMapper::update(const ButtonSet& physical, float deltaTim
     }
 
     consumed &= swapped;
+    held = physical;
 
     if (captureActive) {
         if (!captureArmed) {
@@ -276,10 +288,22 @@ InputMapper::Frame InputMapper::update(const ButtonSet& physical, float deltaTim
         return frame;
     }
 
+    if (resetChord) {
+        // The restore gesture does nothing else from the moment both are down.
+        for (Button button : { Button::L1, Button::R1 }) {
+            consumed[(int)button] = true;
+            Function bound = functionAt(config, button);
+            if (bound != Function::Count) { frame.chordUsed[(int)bound] = true; }
+        }
+    }
+
     ButtonSet edges = swapped & ~previous;
     ButtonSet used;
-    for (int i = 0; i < SHORTCUT_COUNT; ++i) {
+    // Combinations first: they win over a single button they share.
+    for (int pass = 0; pass < 2 * SHORTCUT_COUNT; ++pass) {
+        int i = pass % SHORTCUT_COUNT;
         const Chord& chord = config.shortcuts[i];
+        if ((chord.modifier != Button::None) != (pass < SHORTCUT_COUNT)) { continue; }
         if (!chord.assigned() || !edges[(int)chord.button] || consumed[(int)chord.button]) { continue; }
         if (chord.modifier != Button::None && !swapped[(int)chord.modifier]) { continue; }
         frame.shortcuts[i] = true;
@@ -298,6 +322,14 @@ InputMapper::Frame InputMapper::update(const ButtonSet& physical, float deltaTim
     frame.left = active[(int)Button::Left];
     frame.right = active[(int)Button::Right];
     return frame;
+}
+
+void InputMapper::setConfig(const ControlConfig& value) {
+    config = value;
+    // Whatever is held changed meaning under the finger (the button that just
+    // turned a swap on, say): inert until released.
+    swapped = applySwaps(held, config);
+    consumed |= swapped;
 }
 
 void InputMapper::beginCapture() {

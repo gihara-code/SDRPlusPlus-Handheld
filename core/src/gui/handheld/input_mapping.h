@@ -157,7 +157,7 @@ public:
         bool right = false;
     };
 
-    void setConfig(const ControlConfig& value) { config = value; }
+    void setConfig(const ControlConfig& value);
     const ControlConfig& configuration() const { return config; }
 
     // physical: before the swaps.
@@ -185,6 +185,7 @@ private:
     ControlConfig config;
     ButtonSet swapped;
     ButtonSet previous;
+    ButtonSet held; // physical state of the last frame
     // Held buttons that must stay inert until released.
     ButtonSet consumed;
     bool captureActive = false;

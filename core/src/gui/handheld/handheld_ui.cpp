@@ -258,6 +258,7 @@ void HandheldUI::setupGamepad() {
 void HandheldUI::processInput() {
     float deltaTime = std::min(ImGui::GetIO().DeltaTime, 0.1f);
     runScript();
+    input.setTesting(screen == Screen::ControllerTest);
     input.update(deltaTime, deadzone, virtualMouseConfig, enabled);
     if (input.resetRequested()) {
         resetControls();
@@ -284,7 +285,8 @@ void HandheldUI::processInput() {
     if (keepMouseMode) { input.setMouseMode(true); }
     if (input.mouseModeActive() != lastMouseMode) {
         lastMouseMode = input.mouseModeActive();
-        showToast(lastMouseMode ? "MOUSE ON - A CLICKS, R3 TURNS IT OFF" : "MOUSE OFF");
+        showToast(lastMouseMode ? "MOUSE ON - " + buttonLabel(handheld::Function::Confirm) + " CLICKS, " +
+            buttonLabel(handheld::Function::Mouse) + " TURNS IT OFF" : std::string("MOUSE OFF"));
     }
 
     // First start of a new install: the radio module still has its generic
@@ -308,11 +310,11 @@ void HandheldUI::processInput() {
         if (handheldOnly) {
             spectrumOnly = !spectrumOnly;
             openScreen(Screen::Main, false);
-            showToast(spectrumOnly ? "SPECTRUM VIEW - HOLD START TO RETURN" : "RECEIVER VIEW");
+            showToast(spectrumOnly ? "SPECTRUM VIEW - HOLD " + buttonLabel(handheld::Function::Menu) + " TO RETURN" : std::string("RECEIVER VIEW"));
         }
         else {
             setEnabled(!enabled);
-            showToast(enabled ? "HANDHELD UI" : "DESKTOP UI - HOLD START TO RETURN");
+            showToast(enabled ? std::string("HANDHELD UI") : "DESKTOP UI - HOLD " + buttonLabel(handheld::Function::Menu) + " TO RETURN");
         }
     }
 }
@@ -473,8 +475,6 @@ void HandheldUI::toggleMute() {
 void HandheldUI::handleAudioButtons() {
     if (!handheldOnly) {
         changeVolume((input.repeated(Action::VolumeUp) ? 1 : 0) - (input.repeated(Action::VolumeDown) ? 1 : 0));
-        if (input.pressed(Action::Mute)) { toggleMute(); }
-        return;
     }
     // Volume belongs to the system's buttons. Select mutes when released,
     // unless it was held for a zoom (Select + up/down).
@@ -674,7 +674,7 @@ void HandheldUI::stepMemory(int direction) {
         if (memoriesList.empty() || bookmarks[i].listName == memoriesList) { rows.push_back(i); }
     }
     if (!bookmarksAvailable || rows.empty()) {
-        showToast("NO MEMORIES - PRESS Y TO SAVE ONE");
+        showToast("NO MEMORIES - PRESS " + buttonLabel(handheld::Function::Memories) + " TO SAVE ONE");
         return;
     }
     std::stable_sort(rows.begin(), rows.end(), [this](int a, int b) { return bookmarks[a].frequency < bookmarks[b].frequency; });
@@ -1174,7 +1174,7 @@ bool HandheldUI::handleScreenKeys() {
             if (pendingRemoveIndex != selected || now > pendingRemoveUntil) {
                 pendingRemoveIndex = selected;
                 pendingRemoveUntil = now + 2.5;
-                showToast("PRESS X AGAIN TO DELETE " + bookmarks[index].name);
+                showToast("PRESS " + buttonLabel(handheld::Function::Filter) + " AGAIN TO DELETE " + bookmarks[index].name);
                 return false;
             }
             pendingRemoveIndex = -1;
@@ -1271,7 +1271,7 @@ HandheldUI::Panel HandheldUI::menuPanel() {
     if (!handheldOnly) {
         panel.items.push_back({ "Desktop UI", "SWITCH", {}, [this]() {
             setEnabled(false);
-            showToast("DESKTOP UI - HOLD START TO RETURN");
+            showToast("DESKTOP UI - HOLD " + buttonLabel(handheld::Function::Menu) + " TO RETURN");
         } });
     }
     panel.items.push_back({ "Exit", "", {}, open(Screen::ExitConfirm), true });
@@ -1375,7 +1375,7 @@ HandheldUI::Panel HandheldUI::memoriesPanel() {
     Panel panel;
     panel.title = "MEMORIES";
     if (!bookmarksAvailable) { panel.emptyText = "Frequency Manager is not available."; }
-    else if (bookmarks.empty()) { panel.emptyText = "No memories yet. Press Y to save the current station."; }
+    else if (bookmarks.empty()) { panel.emptyText = "No memories yet. Press " + buttonLabel(handheld::Function::Memories) + " to save the current station."; }
     memoryRows.clear();
     for (int i = 0; i < (int)bookmarks.size(); ++i) {
         if (memoriesList.empty() || bookmarks[i].listName == memoriesList) { memoryRows.push_back(i); }
@@ -1394,7 +1394,7 @@ HandheldUI::Panel HandheldUI::memoriesPanel() {
     bool deleting = pendingRemoveIndex >= 0 && ImGui::GetTime() <= pendingRemoveUntil;
     for (int i : memoryRows) {
         bool marked = deleting && (int)panel.items.size() == pendingRemoveIndex;
-        std::string value = marked ? "X TO DELETE" : widgets::formatFrequency(bookmarks[i].frequency);
+        std::string value = marked ? buttonLabel(handheld::Function::Filter) + " TO DELETE" : widgets::formatFrequency(bookmarks[i].frequency);
         panel.items.push_back({ bookmarks[i].name, value, {}, [this, i]() { tuneMemory(i); } });
     }
     panel.hints = { { "A", "TUNE" }, { "Y", "SAVE" }, { "X X", "DELETE" }, { "B", "BACK" }, { "START", "CLOSE" } };
@@ -1667,9 +1667,9 @@ HandheldUI::Panel HandheldUI::settingsPanel() {
         number("Mouse acceleration", formatText("%.2fx", mouse.acceleration), mouse.acceleration, 0.1f, 0.5f, 2.5f, "handheldMouseAcceleration"),
         number("Cursor size", formatText("%.2fx", mouse.cursorSize), mouse.cursorSize, 0.1f, 0.6f, 2.0f, "handheldCursorSize"),
         toggle("Auto-hide cursor", mouse.autoHide, "handheldAutoHideCursor"),
-        { "Desktop UI (or hold START)", "SWITCH", {}, [this]() {
+        { "Desktop UI (or hold " + buttonLabel(handheld::Function::Menu) + ")", "SWITCH", {}, [this]() {
             setEnabled(false);
-            showToast("DESKTOP UI - HOLD START TO RETURN");
+            showToast("DESKTOP UI - HOLD " + buttonLabel(handheld::Function::Menu) + " TO RETURN");
         } },
     });
     panel.hints = widgets::panelHints(true);
@@ -1710,6 +1710,21 @@ HandheldUI::Panel HandheldUI::biasTPanel() {
     return panel;
 }
 
+// Panel hints are written with the default buttons: show the ones in use.
+std::vector<widgets::Hint> HandheldUI::boundHints(std::vector<widgets::Hint> hints) const {
+    using handheld::Function;
+    std::string filter = buttonLabel(Function::Filter);
+    for (widgets::Hint& hint : hints) {
+        if (hint.key == "A") { hint.key = buttonLabel(Function::Confirm); }
+        else if (hint.key == "B") { hint.key = buttonLabel(Function::Back); }
+        else if (hint.key == "X") { hint.key = filter; }
+        else if (hint.key == "X X") { hint.key = filter + " " + filter; }
+        else if (hint.key == "Y") { hint.key = buttonLabel(Function::Memories); }
+        else if (hint.key == "START") { hint.key = buttonLabel(Function::Menu); }
+    }
+    return hints;
+}
+
 std::vector<widgets::Hint> HandheldUI::mainHints() const {
     // Most important first: at large UI scales the last hints do not fit.
     using handheld::Function;
@@ -1730,7 +1745,11 @@ std::vector<widgets::Hint> HandheldUI::mainHints() const {
     hints.push_back(scanner.running() ? widgets::Hint{ back, "STOP" }
         : widgets::Hint{ buttonLabel(Function::SeekUp) + " " + buttonLabel(Function::SeekDown), "SEEK" });
     handheld::Chord record = input.controls().shortcuts[(int)handheld::Shortcut::Record];
-    if (record.assigned()) { hints.push_back({ handheld::chordName(record), "REC" }); }
+    if (record.assigned()) {
+        record.button = printed(record.button);
+        record.modifier = printed(record.modifier);
+        hints.push_back({ handheld::chordName(record), "REC" });
+    }
     hints.insert(hints.end(), { { buttonLabel(Function::MemoryPrevious) + " " + buttonLabel(Function::MemoryNext), "MEMORY" },
         { buttonLabel(Function::Mute) + "+UP/DN", "ZOOM" }, { memories, "MEMORIES" }, { filter, "FILTER" } });
     if (hasSticks) { hints.insert(hints.end(), { { "R-STICK", "FINE / ZOOM" }, { mouse, "MOUSE" } }); }
@@ -1782,7 +1801,7 @@ void HandheldUI::draw() {
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBringToFrontOnFocus |
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    drawMainView(layout, panelOpen, panelOpen ? panel.hints : mainHints());
+    drawMainView(layout, panelOpen, panelOpen ? boundHints(panel.hints) : mainHints());
     ImGui::End();
     ImGui::PopStyleVar(3);
 
