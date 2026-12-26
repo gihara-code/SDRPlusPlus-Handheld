@@ -40,11 +40,18 @@ export LIBDECOR_PLUGIN_DIR=${LIBDECOR_PLUGIN_DIR:-/nonexistent}
 echo "usando WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-nenhum} XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
 [ -n "$WAYLAND_DISPLAY" ] || echo "AVISO: nenhum socket Wayland encontrado; o app nao deve abrir."
 
-# Governors em performance enquanto roda; restaura ao sair.
+# Governors em performance enquanto roda; restaura ao sair. Modo economico da CPU: copia deste script
+# com "ECO" no nome, ou SDRPP_CPU_GOVERNOR (medicoes).
 set_val() { [ -n "$1" ] && [ -n "$2" ] && [ -e "$1" ] && echo "$2" | $ESUDO tee "$1" > /dev/null 2>&1; }
 declare -A OLD
+case ${SELF##*/} in *ECO*) SDRPP_CPU_GOVERNOR=${SDRPP_CPU_GOVERNOR:-ondemand} ;; esac
 for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor /sys/class/devfreq/*gpu*/governor; do
-  [ -e "$f" ] && OLD[$f]=$(cat "$f" 2>/dev/null) && set_val "$f" performance
+  [ -e "$f" ] || continue
+  OLD[$f]=$(cat "$f" 2>/dev/null)
+  gov=performance
+  case $f in */cpufreq/*) gov=${SDRPP_CPU_GOVERNOR:-performance} ;; esac
+  set_val "$f" "$gov"
+  echo "governor $f: $(cat "$f" 2>/dev/null)"
 done
 restore() { for f in "${!OLD[@]}"; do set_val "$f" "${OLD[$f]}"; done; }
 trap restore EXIT
