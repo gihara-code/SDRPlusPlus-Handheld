@@ -148,7 +148,7 @@ bool Recorder::start(const StartRequest& value) {
     uint64_t included = std::min({ end - historyStart, wanted, (uint64_t)capacity });
     prerollFrames = carry ? 0 : included;
     bool ending = carry && tail;
-    dropped = carry ? carryDropped : 0;
+    dropped = inherited = carry ? carryDropped : 0;
     carryDropped = 0;
     carry = tail = false;
     fileStart = readCount = end - included;
@@ -180,8 +180,7 @@ bool Recorder::start(const StartRequest& value) {
 
 void Recorder::stop(const std::string& reason) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!recording) { return; }
-    if (stopping) {
+    if (!recording || stopping) {
         if (carry && !tail) {
             tail = true;
             tailEnd = writeCount;
@@ -200,8 +199,21 @@ void Recorder::stop(const std::string& reason) {
 
 void Recorder::shutdown(const std::string& reason) {
     stop(reason);
-    std::lock_guard<std::mutex> control(controlMutex);
-    if (writer.joinable()) { writer.join(); }
+    auto wait = [this]() {
+        std::lock_guard<std::mutex> control(controlMutex);
+        if (writer.joinable()) { writer.join(); }
+    };
+    wait();
+    if (tailPending()) {
+        // Stopped while a full file was being closed: save the rest too.
+        StartRequest next;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            next = request;
+        }
+        ++next.part;
+        if (start(next)) { wait(); }
+    }
 }
 
 double Recorder::positionSeconds() const {
@@ -375,7 +387,7 @@ void Recorder::run() {
                 readCount += count;
                 done = stopping && readCount >= stopCount;
                 if (stopping) { reason = stopReason; }
-                lost = dropped;
+                lost = dropped - inherited;
             }
 
             if (count) {
@@ -448,6 +460,14 @@ void Recorder::run() {
                 carry = reason == "size_limit";
                 tail = false;
                 historyStart = carry ? readCount : writeCount;
+            }
+            else if (reason == "size_limit" && readCount < stopCount) {
+                // Full before a requested stop was drained: the rest goes to
+                // one more file.
+                carry = tail = true;
+                tailEnd = stopCount;
+                tailReason = stopReason;
+                historyStart = readCount;
             }
             finalizing = true;
             endTime = std::chrono::system_clock::now();

@@ -452,7 +452,7 @@ HandheldUI::Panel HandheldUI::mappingPanel() {
         panel.note = std::string("PRESS A BUTTON FOR ") + handheld::functionName((Function)captureFunction) +
             (pressed.assigned() ? ": " + handheld::buttonDescription(pressed.button, profileInUse()) : " (5 s)");
     }
-    panel.hints = { { buttonLabel(Function::Confirm), "CHANGE" }, { buttonLabel(Function::Back), "BACK" } };
+    panel.hints = { { "A", "CHANGE" }, { "B", "BACK" } };
     return panel;
 }
 
@@ -480,7 +480,7 @@ HandheldUI::Panel HandheldUI::shortcutsPanel() {
         panel.note = std::string("PRESS THE BUTTON OR COMBINATION FOR ") + handheld::shortcutName((Shortcut)captureShortcut) +
             (pressed.assigned() ? ": " + handheld::chordName(pressed) : " (5 s)");
     }
-    panel.hints = { { buttonLabel(Function::Confirm), "SET" }, { "LEFT", "OFF" }, { buttonLabel(Function::Back), "BACK" } };
+    panel.hints = { { "A", "SET" }, { "LEFT", "OFF" }, { "B", "BACK" } };
     return panel;
 }
 

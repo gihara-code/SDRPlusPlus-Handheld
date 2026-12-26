@@ -226,6 +226,11 @@ void RecordingUI::loadProfile() {
         return;
     }
     std::string text = readFile(path);
+    if (text.empty() && exists && (fs::file_size(path, error) != 0 || error)) {
+        flog::warn("Recorder: station.json cannot be read, ignored");
+        stationUnreadable = true;
+        return;
+    }
     if (text.empty()) {
         recording::writeAtomic(path, profile.dump(2) + "\n", false);
         return;
@@ -609,7 +614,10 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
         bool again = tail || (wanted && (restart || status.reason == "size_limit"));
         restart = false;
         if (again && tap) { rate = (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream)); }
-        if (again && tap && recorder.configure(rate, options.prerollSeconds)) {
+        bool ready = again && tap && recorder.configure(rate, options.prerollSeconds);
+        // A new rate threw the buffer away: nothing is left to end on.
+        if (ready && tail && !recorder.tailPending()) { ready = wanted; }
+        if (ready) {
             ++part;
             again = startFile(state);
         }

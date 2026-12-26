@@ -124,6 +124,7 @@ private:
     uint64_t tailEnd = 0;
     std::string tailReason;
     uint64_t carryDropped = 0; // lost while splitting, owed to the next file
+    uint64_t inherited = 0;    // of dropped, those lost before this file
     bool recording = false;    // the writer owns [readCount, writeCount)
     bool stopping = false;
     bool finalizing = false;
