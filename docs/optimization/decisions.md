@@ -94,6 +94,9 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - **2026-12-26 - modo econômico da CPU (R36S)**: launcher com "ECO" no nome usa o governor `ondemand` na CPU (GPU segue
   `performance`); o padrão não muda. **Não medido** (o usuário vai testar). Para virar padrão: menos calor e 0 falhas a mais.
 
+- **2026-12-26 - gravador, controles e metadados (0.9, branch `feature/handheld-controls-recording`)**, RG35XX H: sem gravar, CPU igual (90,1%); WAV +2 pontos, MP3 +8 a +9, FLAC 0-5 +3 a +5, FLAC 8 +19; 30 fps e 0 falhas/min em todos; RSS até +16 MB (+5%). Padrões: MP3 128 e FLAC 0; FLAC 8 não compensa (16% de um núcleo para ~16% menos bytes que o nível 0). Tabela em `docs/handheld-controls-recording.md`.
+- **2026-12-26 - PI do RDS só após 3 grupos iguais**: o decodificador aceita um grupo corrigido, e ruído virava PI aleatório nos metadados e na tela.
+
 ## Observações (versão antiga, antes do NEON)
 - Mono: 199,7% e 0,5 falhas/min. 30 fps: 195,3% e 5,5/min. 1,024 MS/s: 191,2% e 20,5/min.
   Econômico (tudo junto): 184,1% e 0/min. São paliativos de configuração, não otimização de código.

@@ -40,3 +40,27 @@ Test and tuning variables: `SDRPP_REC_MIN_FREE_MB` (default 64), `SDRPP_REC_MAX_
 The RG35XXH package script (`tools/cross-build/package-gles.py`) copies their license texts into `licenses/`. FFmpeg is not used.
 
 `core/CMakeLists.txt` enables each encoder only if its library is found; a build without them offers WAV only. The cross-build sysroot needs the `libmp3lame-dev`, `libflac-dev` and `libogg-dev` arm64 packages.
+
+## Measured on the RG35XX H (2026-12-26)
+
+WFM stereo with RDS, 1.024 MS/s, 30 fps, 7.355 MHz on a Fitipower FC0013 (noise only), ROCKNIX 20261101. CPU is the process total (100 % = one core); "writer" is the `rec-writer` thread.
+
+| Scenario | CPU % | Writer % | RSS MB | Max °C | Audio data |
+|---|---|---|---|---|---|
+| Previous version | 90.1 | - | 345 | 49.7 | - |
+| New, not recording | 90.1 | 0 | 353 | 51.1 | - |
+| Pre-record 60 s, not recording | 91.4 | 0 | 355 | 51.8 | - |
+| WAV mono | 92.3 | 0.4 | 348 | 50.8 | 96 kB/s (330 MB/h) |
+| WAV stereo | 92.2 | 0.5 | 353 | 51.4 | 192 kB/s (659 MB/h) |
+| MP3 64 | 98.0 | 5.7 | 360 | 52.0 | 8 kB/s (27 MB/h) |
+| MP3 128 | 98.5 | 5.9 | 357 | 52.3 | 16 kB/s (55 MB/h) |
+| MP3 320 | 99.2 | 6.4 | 350 | 52.4 | 40 kB/s (137 MB/h) |
+| FLAC 0 | 93.4 | 1.2 | 359 | 52.2 | 166 kB/s |
+| FLAC 3 | 94.1 | 2.0 | 351 | 52.7 | 152 kB/s |
+| FLAC 5 | 95.2 | 3.0 | 361 | 52.8 | 146 kB/s |
+| FLAC 8 | 109.2 | 16.2 | 353 | 53.0 | 139 kB/s |
+| MP3 128, 9 min, pre-record 30 s | 98.8 | 6.0 | 361 | 53.0 | 16 kB/s |
+
+Every run: 30 fps, 0 audio underruns, 0 dropped samples. RSS varies by several MB between runs. FLAC sizes are for noise, the worst case. AM, NFM, USB and LSB (45 s each, with a 20 s recording) also ran at 30 fps with no underruns. Temperature rose along the series, so compare it loosely.
+
+Not verified: physical button presses (actions were scripted), audio listened to by ear, RDS and WFM with a real station, unplugging the dongle, and the R36S, X55 and Air X.

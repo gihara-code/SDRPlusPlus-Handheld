@@ -62,7 +62,7 @@ Last known receiver settings: `tuned_frequency_hz`, `center_frequency_hz`, `band
 
 ### `station`
 
-`name` (from RDS PS), `memory_name` (saved memory in use), `callsign`, `country`, `language`, `service`, `transmission_type`, `notes`, and `rds` (`pi` as 4 hex digits, `ps`, `pty` as number, `radiotext`, `alternate_frequencies_hz`) or null.
+`name` (from RDS PS), `memory_name` (saved memory in use), `callsign`, `country`, `language`, `service`, `transmission_type`, `notes`, and `rds` (`pi` as 4 hex digits, `ps`, `pty` as number, `radiotext`, `alternate_frequencies_hz`) or null. The PI and everything else from RDS appear only after three groups in a row carried the same PI, because noise decodes into random single groups.
 
 `callsign`, `country`, `language`, `service`, `transmission_type`, `notes` and `alternate_frequencies_hz` are reserved for a schedule database (EiBi, Aoki, HFCC) and are always null in 1.0.
 
@@ -109,4 +109,157 @@ One JSON object per line: `schema_version`, `recording_id`, `session_id`, `part`
 ```sh
 python3 tools/recordings/recordings.py check  <folder>
 python3 tools/recordings/recordings.py rebuild <folder>
+```
+
+## Example
+
+Sidecar of a 9 minute MP3 recording made on an RG35XX H (30 s of pre-recording configured, 5.66 s available; no station, so `rds` is null):
+
+```json
+{
+  "antenna": {
+    "length_m": null,
+    "model": null,
+    "orientation": null,
+    "type": null
+  },
+  "audio": {
+    "bitrate_kbps": 128,
+    "bits_per_sample": null,
+    "channels": 2,
+    "clipped_samples": 0,
+    "dropped_samples": 0,
+    "duration_s": 560.7525,
+    "encoder": "libmp3lame",
+    "encoder_version": "3.100",
+    "flac_level": null,
+    "format": "MP3",
+    "input_sample_rate_hz": 48000,
+    "peak_dbfs": -0.4,
+    "preroll_configured_s": 30,
+    "preroll_recorded_s": 5.66,
+    "rms_dbfs": -14.0,
+    "sample_rate_hz": 48000
+  },
+  "audio_file": "20261226_124411_7.355MHz_WFM.mp3",
+  "events": [],
+  "events_truncated": false,
+  "finalization": {
+    "finalized": true,
+    "reason": "shutdown",
+    "recovered": false
+  },
+  "frontend": {
+    "amplifiers": null,
+    "filters": null
+  },
+  "location": null,
+  "manual": {
+    "antenna": null,
+    "comments": null,
+    "equipment": null,
+    "locality": null,
+    "operator": null,
+    "rating": null,
+    "sinpo": null,
+    "station": null,
+    "tags": []
+  },
+  "metadata_file": "20261226_124411_7.355MHz_WFM.json",
+  "part": 1,
+  "receiver_hardware": {
+    "architecture": "aarch64",
+    "board": "anbernic,rg35xx-h",
+    "controller_profile": "rg35xxh",
+    "device_model": "Anbernic RG35XX H",
+    "dongle": {
+      "manufacturer": "Realtek",
+      "product": "RTL2838UHIDIR",
+      "serial": null,
+      "tuner": "Fitipower FC0013",
+      "usb_id": "0bda:2838"
+    },
+    "soc": "allwinner,sun50i-h700"
+  },
+  "recording_id": "32f76ebd-32ef-4d57-bbf3-a44e71cee11a",
+  "rf": {
+    "band": "NO BAND",
+    "bias_tee": false,
+    "center_frequency_hz": 7493508,
+    "deemphasis_us": 75,
+    "direct_sampling": 0,
+    "filter_bandwidth_hz": 180000,
+    "iq_sample_rate_hz": 1024000,
+    "mode": "WFM",
+    "offset_tuning": false,
+    "ppm": 0,
+    "rds_enabled": true,
+    "rtl_agc": false,
+    "source": "RTL-SDR",
+    "squelch_enabled": false,
+    "squelch_level_db": null,
+    "stereo": true,
+    "tuned_frequency_hz": 7355000,
+    "tuner_agc": true,
+    "tuner_gain_db": null
+  },
+  "schema": "sdrpp-handheld.recording",
+  "schema_version": "1.0",
+  "session_id": "f14814e6-cc83-4cb2-82b2-c395bbfa1953",
+  "signal": {
+    "audio_interruptions": 0,
+    "level_last": -41.9,
+    "level_max": -39.5,
+    "level_mean": -42.9,
+    "level_min": -44.9,
+    "level_source": "strongest FFT bin inside the filter, uncalibrated",
+    "level_unit": "dBFS",
+    "noise_floor_max": -52.9,
+    "noise_floor_mean": -53.7,
+    "noise_floor_min": -54.5,
+    "samples": 2082,
+    "signal_losses": 0,
+    "snr_last": 11.7,
+    "snr_max": 14.2,
+    "snr_mean": 10.8,
+    "snr_min": 8.5,
+    "snr_source": "that bin over the mean of the adjacent bins",
+    "snr_unit": "dB"
+  },
+  "size_bytes": 8972928,
+  "software": {
+    "application": "SDR++ Handheld",
+    "git_commit": "r36s-0.7-35-g0a0026d-dirty",
+    "kernel": "7.2.0",
+    "librtlsdr_version": "2.0.3",
+    "os_name": "ROCKNIX",
+    "os_version": "20261101",
+    "sdrpp_version": "1.1.0",
+    "version": "0.9.0-experimental"
+  },
+  "state": "complete",
+  "station": {
+    "callsign": null,
+    "country": null,
+    "language": null,
+    "memory_name": null,
+    "name": null,
+    "notes": null,
+    "rds": null,
+    "service": null,
+    "transmission_type": null
+  },
+  "time": {
+    "duration_s": 560.7525,
+    "end_utc": "2026-12-26T17:53:32.824Z",
+    "start_utc": "2026-12-26T17:44:11.522Z",
+    "utc_offset_minutes": -300
+  }
+}
+```
+
+Its line in `recordings.jsonl`:
+
+```json
+{"audio_file":"20261226_124411_7.355MHz_WFM.mp3","duration_s":560.7525,"format":"MP3","frequency_hz":7355000,"metadata_file":"20261226_124411_7.355MHz_WFM.json","mode":"WFM","part":1,"recording_id":"32f76ebd-32ef-4d57-bbf3-a44e71cee11a","schema_version":"1.0","session_id":"f14814e6-cc83-4cb2-82b2-c395bbfa1953","size_bytes":8972928,"start_utc":"2026-12-26T17:44:11.522Z","state":"complete","station":null}
 ```
