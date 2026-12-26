@@ -15,3 +15,5 @@ date,device,label,commit,conf_hash,duration_s,startup_s,fps,cpu_pct,system_pct,u
 2026-12-25,airx,dsp-40e9734,r36s-0.7-20-g5a8ade2,1ebbcd02,186.28,1.5,60,58.3,12.3,0.0,311,60.6,yes,pacote do commit 40e9734
 2026-12-25,rg35xxh,display-640,r36s-0.7-24-g20493c9-dirty,padrao,182.22,1.9,30,89.1,27.9,0.0,342,52.4,yes,modo=wfm
 2026-12-26,x55,display-640,r36s-0.7-24-g20493c9-dirty,05ffd78b,182.85,1.7,60,110.7,44.2,0.0,253,54.4,yes,
+2026-12-26,airx,display-640-b6a99bb,r36s-0.7-25-gb6a99bb,1ebbcd02,181.16,1.5,60,69.8,13.2,0.0,297,56.2,yes,
+2026-12-26,airx,display-640-b6a99bb-r2,r36s-0.7-25-gb6a99bb-dirty,1ebbcd02,181.41,1.5,60,62.2,12.1,0.0,301,63.1,yes,

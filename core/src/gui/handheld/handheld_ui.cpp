@@ -2034,11 +2034,6 @@ void HandheldUI::drawSpectrum(const widgets::Layout& layout, ImVec2 min, ImVec2 
         waterfallVisibilityApplied = true;
         appliedWaterfallVisible = showWaterfall;
     }
-    int desiredFFTHeight = showSpectrum ? (int)(height * (showWaterfall ? 0.5f : 1.0f)) : (int)(gui::waterfall.freqScaleHeight + 10.0f * style::uiScale);
-    if (desiredFFTHeight != appliedFFTHeight) {
-        gui::waterfall.setFFTHeight(desiredFFTHeight);
-        appliedFFTHeight = desiredFFTHeight;
-    }
     // The band name is already a chip above, and there is no mouse to hover.
     gui::waterfall.bandplanStripHeight = layout.px(6.0f);
     gui::waterfall.waterfallVFOMarks = true;
@@ -2049,6 +2044,12 @@ void HandheldUI::drawSpectrum(const widgets::Layout& layout, ImVec2 min, ImVec2 
     // Frequency and level labels of the waterfall use the minimum text size.
     ImGui::PushFont(layout.spectrum.font);
     widgets::useTextStyle(layout.spectrum);
+    // Inside the text style: a resize spaces the frequency labels by the current font.
+    int desiredFFTHeight = showSpectrum ? (int)(height * (showWaterfall ? 0.5f : 1.0f)) : (int)(gui::waterfall.freqScaleHeight + 10.0f * style::uiScale);
+    if (desiredFFTHeight != appliedFFTHeight) {
+        gui::waterfall.setFFTHeight(desiredFFTHeight);
+        appliedFFTHeight = desiredFFTHeight;
+    }
     gui::waterfall.draw();
     ImGui::PopFont();
     ImGui::EndChild();
