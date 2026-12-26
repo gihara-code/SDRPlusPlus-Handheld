@@ -82,6 +82,8 @@ RowAction menuRow(const Layout& layout, const std::string& label, const std::str
     bool selected, bool adjustable, bool submenu, bool ensureVisible, bool* outOfView, bool allowHover = true);
 
 // Button hints, dropped from the end when they do not fit.
+// The usual hints of a menu panel.
+std::vector<Hint> panelHints(bool virtualMouse);
 void hintsBar(ImDrawList* draw, const Layout& layout, ImVec2 min, ImVec2 max, const std::vector<Hint>& hints);
 
 }

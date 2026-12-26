@@ -172,6 +172,8 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldScannerDwellMs"] = 250; // settle time after a retune
     defConfig["handheldScannerLingerMs"] = 2000;
     defConfig["handheldScannerThreshold"] = 10.0f; // dB above the noise floor
+    defConfig["handheldControls"] = json::object();
+    defConfig["handheldRecording"] = json::object();
     defConfig["handheldScannerMode"] = 1; // WFM, matching the 88-108 MHz default range
 
     // Menu
@@ -418,6 +420,9 @@ int sdrpp_main(int argc, char* argv[]) {
 
     // On android, none of this shutdown should happen due to the way the UI works
 #ifndef __ANDROID__
+    // A recording is closed while the audio stream still exists.
+    gui::handheldUI.shutdown();
+
     // Shut down all modules
     for (auto& [name, mod] : core::moduleManager.modules) {
         mod.end();

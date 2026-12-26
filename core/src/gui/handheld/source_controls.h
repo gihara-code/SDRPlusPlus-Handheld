@@ -1,5 +1,7 @@
 #pragma once
 
+#include <interfaces/source_control.h>
+
 #include <string>
 #include <vector>
 
@@ -31,6 +33,7 @@ public:
     std::vector<std::string> devices() const;
     int device() const;
     void setDevice(int index) const;
+    SourceControlHardware hardware() const;
 
 private:
     std::string interfaceName;

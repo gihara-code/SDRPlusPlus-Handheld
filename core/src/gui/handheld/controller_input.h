@@ -4,6 +4,7 @@
 #include <string>
 #include "evdev_gamepad.h"
 #include "gamepad_mappings.h"
+#include "input_mapping.h"
 #include "virtual_mouse.h"
 
 namespace handheld {
@@ -47,6 +48,24 @@ public:
     // Fires once when the button has been held for LONG_PRESS_SECONDS.
     bool longPressed(Action action) const;
     bool connected() const { return gamepadConnected; }
+    // Button profile, swaps, bindings and shortcuts. Physical controls only
+    // reach the rest of the program through them.
+    void setControls(const ControlConfig& config) { mapper.setConfig(config); }
+    const ControlConfig& controls() const { return mapper.configuration(); }
+    // The shortcut's button or combination was pressed in this frame.
+    bool shortcut(Shortcut id) const { return shortcutsFired[(size_t)id]; }
+    // Buttons held, after the swaps (test screen).
+    const ButtonSet& buttonState() const { return mapper.state(); }
+    float stickAxis(int index) const { return index == 0 ? rawLeftX : index == 1 ? leftY : index == 2 ? rightX : rightY; }
+    // Physical buttons pressed by a test script, merged with the real ones.
+    void setInjected(const ButtonSet& value) { injected = value; }
+    void beginCapture() { mapper.beginCapture(); }
+    void cancelCapture() { mapper.cancelCapture(); }
+    bool capturing() const { return mapper.capturing(); }
+    bool captureResult(Chord& chord) { return mapper.captureResult(chord); }
+    Chord captureProgress() const { return mapper.captureProgress(); }
+    // L1 + R1 were held long enough to ask for the default controls.
+    bool resetRequested() const { return mapper.resetRequested(); }
     InputMode inputMode() const { return virtualMouse.mode(); }
     bool virtualMouseActive() const { return virtualMouse.active(); }
     void drawVirtualMouse(const VirtualMouseConfig& config) const { virtualMouse.drawCursor(config); }
@@ -97,6 +116,10 @@ private:
     void set(Action action, bool isDown, float deltaTime);
 
     std::array<ButtonState, static_cast<size_t>(Action::Count)> buttons{};
+    InputMapper mapper;
+    ButtonSet injected;
+    std::array<bool, SHORTCUT_COUNT> shortcutsFired{};
+    float rawLeftX = 0.0f;
     bool gamepadConnected = false;
     float leftX = 0.0f;
     float leftY = 0.0f;

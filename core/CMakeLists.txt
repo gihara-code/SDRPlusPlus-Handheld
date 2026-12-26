@@ -40,6 +40,43 @@ target_compile_definitions(sdrpp_core PUBLIC INSTALL_PREFIX="${CMAKE_INSTALL_PRE
 target_include_directories(sdrpp_core PUBLIC "src/")
 target_include_directories(sdrpp_core PUBLIC "src/imgui")
 
+# Recorder codecs, when their development files are present (WAV is built in).
+find_library(SDRPP_MP3LAME_LIBRARY mp3lame)
+find_path(SDRPP_MP3LAME_INCLUDE lame/lame.h)
+if (SDRPP_MP3LAME_LIBRARY AND SDRPP_MP3LAME_INCLUDE)
+    target_compile_definitions(sdrpp_core PRIVATE SDRPP_HAVE_MP3)
+    target_include_directories(sdrpp_core PRIVATE ${SDRPP_MP3LAME_INCLUDE})
+    target_link_libraries(sdrpp_core PRIVATE ${SDRPP_MP3LAME_LIBRARY})
+    message(STATUS "Recorder: MP3 enabled")
+endif()
+find_library(SDRPP_FLAC_LIBRARY FLAC)
+find_path(SDRPP_FLAC_INCLUDE FLAC/stream_encoder.h)
+if (SDRPP_FLAC_LIBRARY AND SDRPP_FLAC_INCLUDE)
+    target_compile_definitions(sdrpp_core PRIVATE SDRPP_HAVE_FLAC)
+    target_include_directories(sdrpp_core PRIVATE ${SDRPP_FLAC_INCLUDE})
+    target_link_libraries(sdrpp_core PRIVATE ${SDRPP_FLAC_LIBRARY})
+    message(STATUS "Recorder: FLAC enabled")
+endif()
+
+# Written into the metadata of every recording; empty values are stored as null.
+set(SDRPP_GIT_ARGS -c safe.directory=* -C ${CMAKE_CURRENT_SOURCE_DIR})
+# A Windows worktree built from WSL points its .git file at a drive path.
+if (EXISTS "${CMAKE_SOURCE_DIR}/.git" AND NOT IS_DIRECTORY "${CMAKE_SOURCE_DIR}/.git" AND CMAKE_HOST_UNIX)
+    file(STRINGS "${CMAKE_SOURCE_DIR}/.git" SDRPP_GITDIR REGEX "^gitdir: [A-Za-z]:/")
+    if (SDRPP_GITDIR MATCHES "^gitdir: ([A-Za-z]):/(.*)$")
+        string(TOLOWER "${CMAKE_MATCH_1}" SDRPP_DRIVE)
+        set(SDRPP_GIT_ARGS -c safe.directory=* -c core.autocrlf=true "--git-dir=/mnt/${SDRPP_DRIVE}/${CMAKE_MATCH_2}" "--work-tree=${CMAKE_SOURCE_DIR}")
+    endif()
+endif()
+execute_process(COMMAND git ${SDRPP_GIT_ARGS} describe --always --dirty
+    OUTPUT_VARIABLE SDRPP_GIT_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+find_package(PkgConfig QUIET)
+if (PKG_CONFIG_FOUND)
+    pkg_check_modules(SDRPP_RTLSDR_INFO QUIET librtlsdr)
+endif()
+set_source_files_properties(src/gui/handheld/recording_ui.cpp PROPERTIES COMPILE_DEFINITIONS
+    "SDRPP_GIT_COMMIT=\"${SDRPP_GIT_COMMIT}\";SDRPP_RTLSDR_VERSION=\"${SDRPP_RTLSDR_INFO_VERSION}\"")
+
 # Configure backend includes and libraries
 if (OPT_BACKEND_GLFW)
     target_include_directories(sdrpp_core PUBLIC "backends/glfw")

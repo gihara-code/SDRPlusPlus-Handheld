@@ -12,6 +12,7 @@
 #include <stb_image_resize.h>
 #include <gui/gui.h>
 #include <chrono>
+#include <csignal>
 #include <thread>
 
 namespace backend {
@@ -74,6 +75,11 @@ namespace backend {
     GLFWwindow* window;
     GLFWmonitor* monitor;
     int maxFrameRate = 0;
+
+    // A kill or a closed session ends through the normal exit path, so files
+    // being written are finished.
+    static volatile std::sig_atomic_t exitSignal = 0;
+    static void exit_signal_handler(int) { exitSignal = 1; }
 
     static void glfw_error_callback(int error, const char* description) {
         flog::error("Glfw Error {0}: {1}", error, description);
@@ -270,8 +276,14 @@ namespace backend {
         Clock::time_point nextFrame = Clock::now();
         if (maxFrameRate > 0) { flog::info("Frame rate limited to {0} fps", maxFrameRate); }
 
+        std::signal(SIGINT, exit_signal_handler);
+        std::signal(SIGTERM, exit_signal_handler);
+#ifdef SIGHUP
+        std::signal(SIGHUP, exit_signal_handler);
+#endif
+
         // Main loop
-        while (!glfwWindowShouldClose(window)) {
+        while (!glfwWindowShouldClose(window) && !exitSignal) {
             glfwPollEvents();
 
             beginFrame();

@@ -98,11 +98,6 @@ int snapInterval(double step, int band) {
     return snap;
 }
 
-std::vector<widgets::Hint> panelHints(bool virtualMouse) {
-    if (!virtualMouse) { return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "START", "CLOSE" } }; }
-    return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "R2", "CLICK" }, { "START", "CLOSE" } };
-}
-
 std::string sampleRateText(double rate) {
     return rate >= 1000000.0 ? formatText("%.3f MS/s", rate / 1000000.0) : formatText("%.0f kS/s", rate / 1000.0);
 }
@@ -118,6 +113,8 @@ void HandheldUI::init() {
     setupGamepad();
     flog::info("Handheld input: analog sticks {0}", hasSticks ? "yes" : "no");
     input.setHandheldOnly(handheldOnly);
+    loadControls();
+    loadScript();
     if (handheldOnly) {
         // There is no desktop frontend to fall back to, whatever the config
         // or command line say.
@@ -134,6 +131,7 @@ void HandheldUI::init() {
     radio.setInterfaceName(gui::mainWindow.getSelectedVFO());
     sourceControls.refresh();
     if (radio.available()) { radio.setTuningStep(snapInterval(tuningStep, activeBand())); }
+    recording.init((std::string)core::args["root"], &radio, &sourceControls);
     // The radio and source modules restore their own saved state. Applying
     // the band here would discard manual gain and filter changes.
 
@@ -144,7 +142,9 @@ void HandheldUI::init() {
             { "radio", Screen::Radio }, { "memories", Screen::Memories }, { "presets", Screen::Memories }, { "scanner", Screen::Scanner }, { "source", Screen::Source },
             { "audio", Screen::Audio }, { "display", Screen::Display }, { "settings", Screen::Settings },
             { "exit", Screen::ExitConfirm }, { "biast", Screen::BiasTConfirm },
-            { "devices", Screen::Devices }, { "audiodevices", Screen::AudioDevices }
+            { "devices", Screen::Devices }, { "audiodevices", Screen::AudioDevices },
+            { "recording", Screen::Recording }, { "station", Screen::Station }, { "controls", Screen::Controls },
+            { "mapping", Screen::ButtonMapping }, { "shortcuts", Screen::Shortcuts }, { "test", Screen::ControllerTest }
         };
         for (const auto& [name, target] : names) {
             if (std::strcmp(start, name) == 0) { openScreen(target); }
@@ -257,7 +257,14 @@ void HandheldUI::setupGamepad() {
 
 void HandheldUI::processInput() {
     float deltaTime = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+    runScript();
     input.update(deltaTime, deadzone, virtualMouseConfig, enabled);
+    if (input.resetRequested()) {
+        resetControls();
+        showToast("CONTROLS RESTORED TO DEFAULTS");
+    }
+    updateCapture();
+    runShortcuts();
 
     int gamepadState = input.connected() ? 1 : 0;
     if (gamepadState != loggedGamepadState) {
@@ -269,7 +276,7 @@ void HandheldUI::processInput() {
         showToast("NO NATIVE GAMEPAD - SEE README (FALLBACK CONTROLS)");
     }
 
-    handleAudioButtons();
+    if (screen != Screen::ControllerTest) { handleAudioButtons(); }
     applyPendingSampleRate();
     logDisplayAndLoad();
     updateRds();
@@ -291,8 +298,13 @@ void HandheldUI::processInput() {
     // The sink saves its mute state; undo a scanner mute left by a kill.
     if (scanMuted && !scanner.running()) { setScanMute(false); }
     updateScanner();
+    updateRecording();
 
-    if (input.longPressed(Action::Menu)) {
+    if (screen == Screen::ControllerTest) {
+        // Every button is being tested here: holding Back or Menu leaves.
+        if (input.longPressed(Action::Back) || input.longPressed(Action::Menu)) { goBack(); }
+    }
+    else if (input.longPressed(Action::Menu)) {
         if (handheldOnly) {
             spectrumOnly = !spectrumOnly;
             openScreen(Screen::Main, false);
@@ -1225,6 +1237,12 @@ HandheldUI::Panel HandheldUI::buildPanel() {
         case Screen::BiasTConfirm: return biasTPanel();
         case Screen::Devices: return devicesPanel();
         case Screen::AudioDevices: return audioDevicesPanel();
+        case Screen::Recording: return recordingPanel();
+        case Screen::Station: return stationPanel();
+        case Screen::Controls: return controlsPanel();
+        case Screen::ButtonMapping: return mappingPanel();
+        case Screen::Shortcuts: return shortcutsPanel();
+        case Screen::ControllerTest: return testPanel();
         default: return Panel();
     }
 }
@@ -1241,7 +1259,9 @@ HandheldUI::Panel HandheldUI::menuPanel() {
         { "Scanner", scanStatus(), {}, open(Screen::Scanner), true },
         { "Source", sigpath::sourceManager.getSelectedSourceName(), {}, open(Screen::Source), true },
         { "Audio", "", {}, open(Screen::Audio), true },
+        { "Recording", recording.recording() ? "REC" : "", {}, open(Screen::Recording), true },
         { "Display", "", {}, open(Screen::Display), true },
+        { "Controls", "", {}, open(Screen::Controls), true },
         { "Settings", "", {}, open(Screen::Settings), true },
         { "Receiver", playing ? "STOP" : "START", {}, [this]() {
             gui::mainWindow.setPlayState(!gui::mainWindow.isPlaying());
@@ -1255,7 +1275,7 @@ HandheldUI::Panel HandheldUI::menuPanel() {
         } });
     }
     panel.items.push_back({ "Exit", "", {}, open(Screen::ExitConfirm), true });
-    panel.hints = panelHints(!handheldOnly);
+    panel.hints = widgets::panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1308,7 +1328,7 @@ HandheldUI::Panel HandheldUI::radioPanel(const char* title) {
                 [this](int direction) { changeGain(direction); }, {} });
         }
     }
-    panel.hints = panelHints(!handheldOnly);
+    panel.hints = widgets::panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1493,7 +1513,7 @@ HandheldUI::Panel HandheldUI::sourcePanel() {
             [this](int direction) { requestBiasT(direction > 0); },
             [this]() { requestBiasT(!sourceControls.biasT()); } });
     }
-    panel.hints = panelHints(!handheldOnly);
+    panel.hints = widgets::panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1513,7 +1533,7 @@ HandheldUI::Panel HandheldUI::audioPanel() {
         std::string name = device >= 0 && device < (int)audioDeviceNames.size() ? audioDeviceNames[device] : "NONE";
         panel.items.push_back({ "Output", name, {}, [this]() { openScreen(Screen::AudioDevices); }, true });
     }
-    panel.hints = panelHints(!handheldOnly);
+    panel.hints = widgets::panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1605,7 +1625,7 @@ HandheldUI::Panel HandheldUI::displayPanel() {
             gui::mainWindow.setFFTRange(floor + direction * 5.0f, top);
         }, {} });
     }
-    panel.hints = panelHints(!handheldOnly);
+    panel.hints = widgets::panelHints(!handheldOnly);
     return panel;
 }
 
@@ -1637,7 +1657,7 @@ HandheldUI::Panel HandheldUI::settingsPanel() {
     }
     // Without the desktop frontend there is no mouse to configure.
     if (handheldOnly) {
-        panel.hints = panelHints(false);
+        panel.hints = widgets::panelHints(false);
         return panel;
     }
     panel.items.insert(panel.items.end(), {
@@ -1652,7 +1672,7 @@ HandheldUI::Panel HandheldUI::settingsPanel() {
             showToast("DESKTOP UI - HOLD START TO RETURN");
         } },
     });
-    panel.hints = panelHints(true);
+    panel.hints = widgets::panelHints(true);
     return panel;
 }
 
@@ -1664,6 +1684,7 @@ HandheldUI::Panel HandheldUI::exitPanel() {
         { "Close application", "EXIT", {}, [this]() {
             stopScanner(false);
             rememberBandFrequency();
+            shutdown();
             gui::mainWindow.setPlayState(false);
             backend::requestExit();
         } },
@@ -1691,18 +1712,29 @@ HandheldUI::Panel HandheldUI::biasTPanel() {
 
 std::vector<widgets::Hint> HandheldUI::mainHints() const {
     // Most important first: at large UI scales the last hints do not fit.
+    using handheld::Function;
+    std::string menu = buttonLabel(Function::Menu);
+    std::string quick = buttonLabel(Function::Confirm);
+    std::string back = buttonLabel(Function::Back);
+    std::string memories = buttonLabel(Function::Memories);
+    std::string filter = buttonLabel(Function::Filter);
     if (!handheldOnly) {
-        std::vector<widgets::Hint> hints = { { "START", "MENU" }, { "A", "QUICK" } };
-        hints.push_back(scanner.running() ? widgets::Hint{ "B", "STOP" } : widgets::Hint{ "B+UP/DN", "SEEK" });
-        hints.insert(hints.end(), { { "Y", "MEMORIES" }, { "X", "FILTER" }, { "L1 L2", "VOLUME" }, { "HOLD START", "DESKTOP" } });
+        std::vector<widgets::Hint> hints = { { menu, "MENU" }, { quick, "QUICK" } };
+        hints.push_back(scanner.running() ? widgets::Hint{ back, "STOP" } : widgets::Hint{ back + "+UP/DN", "SEEK" });
+        hints.insert(hints.end(), { { memories, "MEMORIES" }, { filter, "FILTER" }, { "L1 L2", "VOLUME" }, { "HOLD " + menu, "DESKTOP" } });
         return hints;
     }
-    if (input.mouseModeActive()) { return { { "R-STICK", "MOVE" }, { "A", "CLICK" }, { "R3 / B", "MOUSE OFF" } }; }
-    std::vector<widgets::Hint> hints = { { "START", "MENU" }, { "A", "QUICK" } };
-    hints.push_back(scanner.running() ? widgets::Hint{ "B", "STOP" } : widgets::Hint{ "R1 R2", "SEEK" });
-    hints.insert(hints.end(), { { "L1 L2", "MEMORY" }, { "SEL+UP/DN", "ZOOM" }, { "Y", "MEMORIES" }, { "X", "FILTER" } });
-    if (hasSticks) { hints.insert(hints.end(), { { "R-STICK", "FINE / ZOOM" }, { "R3", "MOUSE" } }); }
-    hints.push_back({ "HOLD START", "SPECTRUM" });
+    std::string mouse = buttonLabel(Function::Mouse);
+    if (input.mouseModeActive()) { return { { "R-STICK", "MOVE" }, { quick, "CLICK" }, { mouse + " / " + back, "MOUSE OFF" } }; }
+    std::vector<widgets::Hint> hints = { { menu, "MENU" }, { quick, "QUICK" } };
+    hints.push_back(scanner.running() ? widgets::Hint{ back, "STOP" }
+        : widgets::Hint{ buttonLabel(Function::SeekUp) + " " + buttonLabel(Function::SeekDown), "SEEK" });
+    handheld::Chord record = input.controls().shortcuts[(int)handheld::Shortcut::Record];
+    if (record.assigned()) { hints.push_back({ handheld::chordName(record), "REC" }); }
+    hints.insert(hints.end(), { { buttonLabel(Function::MemoryPrevious) + " " + buttonLabel(Function::MemoryNext), "MEMORY" },
+        { buttonLabel(Function::Mute) + "+UP/DN", "ZOOM" }, { memories, "MEMORIES" }, { filter, "FILTER" } });
+    if (hasSticks) { hints.insert(hints.end(), { { "R-STICK", "FINE / ZOOM" }, { mouse, "MOUSE" } }); }
+    hints.push_back({ "HOLD " + menu, "SPECTRUM" });
     return hints;
 }
 
@@ -1724,10 +1756,12 @@ void HandheldUI::draw() {
         analogTuneAccumulator = 0.0;
         fineTuneAccumulator = 0.0;
         Panel panel = buildPanel();
-        bool backConsumed = handleScreenKeys();
-        if (screen == frameScreen) { handlePanelInput(panel); }
+        bool backConsumed = screen == Screen::ControllerTest || handleScreenKeys();
+        if (screen == frameScreen && screen != Screen::ControllerTest) { handlePanelInput(panel); }
         if (screen == frameScreen && !backConsumed && input.pressed(Action::Back)) { goBack(); }
-        if (screen == frameScreen && input.tapped(Action::Menu)) { openScreen(Screen::Main, false); }
+        if (screen == frameScreen && screen != Screen::ControllerTest && input.tapped(Action::Menu)) {
+            openScreen(Screen::Main, false);
+        }
     }
     if (!enabled) { return; }
     updateBattery();
@@ -1761,6 +1795,10 @@ void HandheldUI::drawMainView(const widgets::Layout& layout, bool panelOpen, con
     ImVec2 display = layout.display;
     if (spectrumOnly && !panelOpen) {
         drawSpectrum(layout, ImVec2(0.0f, 0.0f), display);
+        if (recording.status().state != recording::Status::State::Idle) {
+            ImVec2 centre(display.x - layout.px(22.0f), layout.px(22.0f));
+            ImGui::GetForegroundDrawList()->AddCircleFilled(centre, layout.px(9.0f), IM_COL32(220, 40, 40, 255));
+        }
         return;
     }
     float margin = layout.px(10.0f);
@@ -1854,6 +1892,16 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     if (!status.empty()) {
         leftWidth += std::max(widgets::textSize(layout.small, status).x, widgets::textSize(layout.small, "SWEEP 100%").x) + layout.px(40.0f);
     }
+    // REC and its time: kept ahead of the readings when the bar is narrow.
+    recording::Status record = recording.status();
+    std::string recordText;
+    if (record.state != recording::Status::State::Idle) {
+        int seconds = (int)record.seconds;
+        recordText = record.state == recording::Status::State::Finalizing ? std::string("SAVING")
+            : seconds >= 3600 ? formatText("REC %d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+                              : formatText("REC %02d:%02d", seconds / 60, seconds % 60);
+        leftWidth += widgets::textSize(layout.small, recordText).x + layout.px(36.0f);
+    }
     float room = right - (min.x + leftWidth);
     float iconSpace = layout.px(57.0f);
     float percentSpace = widgets::textSize(text, "100%").x + layout.px(8.0f);
@@ -1915,6 +1963,10 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     float x = min.x + layout.px(12.0f);
     x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, mode,
         widgets::COLOR_ACCENT, IM_COL32(6, 22, 30, 255)) + layout.px(12.0f);
+    if (!recordText.empty()) {
+        x += widgets::drawChip(draw, layout, ImVec2(x, chipY), chipHeight, recordText,
+            IM_COL32(200, 36, 36, 255), IM_COL32(255, 255, 255, 255)) + layout.px(12.0f);
+    }
     if (showFrequency) {
         widgets::drawText(draw, text, ImVec2(x, textY), widgets::COLOR_TEXT, frequency, right);
         x += widgets::textSize(text, frequency).x + layout.px(16.0f);

@@ -57,7 +57,7 @@ void ControllerInput::set(Action action, bool isDown, float deltaTime) {
 
 void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouseConfig& mouseConfig, bool focusNavigation) {
     std::array<bool, static_cast<size_t>(Action::Count)> values{};
-    leftX = leftY = rightX = rightY = rightXFiltered = rightYFiltered = leftYFiltered = 0.0f;
+    leftX = leftY = rightX = rightY = rightXFiltered = rightYFiltered = leftYFiltered = rawLeftX = 0.0f;
     gamepadConnected = false;
     bool leftClick = false;
     bool rightClick = false;
@@ -93,35 +93,33 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
         gamepadConnected = true;
     }
 
+    ButtonSet physical;
+    auto hold = [&](Button id, bool value) {
+        if (value) { physical.set((size_t)id); }
+    };
     if (gamepadConnected) {
         auto button = [&](int id) { return pad.buttons[id] == GLFW_PRESS; };
-        values[(size_t)Action::Up] = button(GLFW_GAMEPAD_BUTTON_DPAD_UP);
-        values[(size_t)Action::Down] = button(GLFW_GAMEPAD_BUTTON_DPAD_DOWN);
-        values[(size_t)Action::Left] = button(GLFW_GAMEPAD_BUTTON_DPAD_LEFT);
-        values[(size_t)Action::Right] = button(GLFW_GAMEPAD_BUTTON_DPAD_RIGHT);
-        values[(size_t)Action::Confirm] = button(GLFW_GAMEPAD_BUTTON_A);
-        values[(size_t)Action::Back] = button(GLFW_GAMEPAD_BUTTON_B);
-        values[(size_t)Action::Alt] = button(GLFW_GAMEPAD_BUTTON_X);
-        values[(size_t)Action::Favorite] = button(GLFW_GAMEPAD_BUTTON_Y);
-        values[(size_t)Action::Menu] = button(GLFW_GAMEPAD_BUTTON_START);
-        values[(size_t)Action::Mute] = button(GLFW_GAMEPAD_BUTTON_BACK);
+        hold(Button::Up, button(GLFW_GAMEPAD_BUTTON_DPAD_UP));
+        hold(Button::Down, button(GLFW_GAMEPAD_BUTTON_DPAD_DOWN));
+        hold(Button::Left, button(GLFW_GAMEPAD_BUTTON_DPAD_LEFT));
+        hold(Button::Right, button(GLFW_GAMEPAD_BUTTON_DPAD_RIGHT));
+        hold(Button::A, button(GLFW_GAMEPAD_BUTTON_A));
+        hold(Button::B, button(GLFW_GAMEPAD_BUTTON_B));
+        hold(Button::X, button(GLFW_GAMEPAD_BUTTON_X));
+        hold(Button::Y, button(GLFW_GAMEPAD_BUTTON_Y));
+        hold(Button::Start, button(GLFW_GAMEPAD_BUTTON_START));
+        hold(Button::Select, button(GLFW_GAMEPAD_BUTTON_BACK));
+        hold(Button::Guide, button(GLFW_GAMEPAD_BUTTON_GUIDE));
+        hold(Button::L1, button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER));
+        hold(Button::R1, button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER));
+        hold(Button::L3, button(GLFW_GAMEPAD_BUTTON_LEFT_THUMB));
+        hold(Button::R3, button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB));
         leftTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], leftTriggerDown);
         rightTriggerDown = triggerDown(pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], rightTriggerDown);
-        if (handheldOnly) {
-            values[(size_t)Action::MemoryPrevious] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
-            values[(size_t)Action::MemoryNext] = leftTriggerDown;
-            values[(size_t)Action::SeekUp] = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
-            values[(size_t)Action::SeekDown] = rightTriggerDown;
-            values[(size_t)Action::MouseToggle] = button(GLFW_GAMEPAD_BUTTON_RIGHT_THUMB);
-        }
-        else {
-            values[(size_t)Action::VolumeUp] = button(GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
-            values[(size_t)Action::VolumeDown] = leftTriggerDown;
-            // Mouse buttons sit under the right index finger, next to the right stick.
-            leftClick = rightTriggerDown;
-            rightClick = button(GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
-        }
-        leftX = filterAxis(pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X], deadzone);
+        hold(Button::L2, leftTriggerDown);
+        hold(Button::R2, rightTriggerDown);
+        rawLeftX = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+        leftX = filterAxis(rawLeftX, deadzone);
         leftY = pad.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
         rightX = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
         rightY = pad.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
@@ -137,35 +135,63 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
 
     // Always merge keyboard input with the native gamepad. PortMaster's
     // gptokeyb can translate only some X55 buttons (notably Start) even while
-    // GLFW sees the same controller. The default gptk only maps buttons to
-    // keys with the same meaning, so OR-ing never produces a second action.
-    values[(size_t)Action::Up] |= ImGui::IsKeyDown(ImGuiKey_UpArrow);
-    values[(size_t)Action::Down] |= ImGui::IsKeyDown(ImGuiKey_DownArrow);
-    values[(size_t)Action::Left] |= ImGui::IsKeyDown(ImGuiKey_LeftArrow);
-    values[(size_t)Action::Right] |= ImGui::IsKeyDown(ImGuiKey_RightArrow);
-    values[(size_t)Action::Confirm] |= ImGui::IsKeyDown(ImGuiKey_Enter);
-    values[(size_t)Action::Back] |= ImGui::IsKeyDown(ImGuiKey_Escape);
-    values[(size_t)Action::Alt] |= ImGui::IsKeyDown(ImGuiKey_X);
-    values[(size_t)Action::Favorite] |= ImGui::IsKeyDown(ImGuiKey_P);
-    values[(size_t)Action::Menu] |= ImGui::IsKeyDown(ImGuiKey_M);
+    // GLFW sees the same controller. The default gptk mirrors each button as
+    // a key, so the keys stand for the physical buttons: merged here, before
+    // any remapping, they never produce a second action.
+    hold(Button::Up, ImGui::IsKeyDown(ImGuiKey_UpArrow));
+    hold(Button::Down, ImGui::IsKeyDown(ImGuiKey_DownArrow));
+    hold(Button::Left, ImGui::IsKeyDown(ImGuiKey_LeftArrow));
+    hold(Button::Right, ImGui::IsKeyDown(ImGuiKey_RightArrow));
+    hold(Button::A, ImGui::IsKeyDown(ImGuiKey_Enter));
+    hold(Button::B, ImGui::IsKeyDown(ImGuiKey_Escape));
+    hold(Button::X, ImGui::IsKeyDown(ImGuiKey_X));
+    hold(Button::Y, ImGui::IsKeyDown(ImGuiKey_P));
+    hold(Button::Start, ImGui::IsKeyDown(ImGuiKey_M));
     // F1 rather than End: End is Start/Stop in the desktop frontend.
-    values[(size_t)Action::Mute] |= ImGui::IsKeyDown(ImGuiKey_F1);
+    hold(Button::Select, ImGui::IsKeyDown(ImGuiKey_F1));
+    // gptokeyb mirrors the handheld-only buttons with the same meaning:
+    // R1/R2 as F5/F6, L1/L2 as F7/F8, R3 as F12.
+    if (handheldOnly) {
+        hold(Button::R1, ImGui::IsKeyDown(ImGuiKey_F5));
+        hold(Button::R2, ImGui::IsKeyDown(ImGuiKey_F6));
+        hold(Button::L1, ImGui::IsKeyDown(ImGuiKey_F7));
+        hold(Button::L2, ImGui::IsKeyDown(ImGuiKey_F8));
+        hold(Button::R3, ImGui::IsKeyDown(ImGuiKey_F12));
+    }
+
+    physical |= injected;
+    InputMapper::Frame frame = mapper.update(physical, deltaTime);
+    shortcutsFired = frame.shortcuts;
+    auto held = [&](Function function) { return frame.functions[(size_t)function]; };
+    values[(size_t)Action::Up] = frame.up;
+    values[(size_t)Action::Down] = frame.down;
+    values[(size_t)Action::Left] = frame.left;
+    values[(size_t)Action::Right] = frame.right;
+    values[(size_t)Action::Confirm] = held(Function::Confirm);
+    values[(size_t)Action::Back] = held(Function::Back);
+    values[(size_t)Action::Alt] = held(Function::Filter);
+    values[(size_t)Action::Favorite] = held(Function::Memories);
+    values[(size_t)Action::Menu] = held(Function::Menu);
+    values[(size_t)Action::Mute] = held(Function::Mute);
     values[(size_t)Action::StepDown] |= ImGui::IsKeyDown(ImGuiKey_PageDown);
     values[(size_t)Action::StepUp] |= ImGui::IsKeyDown(ImGuiKey_PageUp);
     values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
     values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
-    // gptokeyb mirrors the handheld-only buttons with the same meaning:
-    // R1/R2 as F5/F6, L1/L2 as F7/F8, R3 as F12.
     if (handheldOnly) {
-        values[(size_t)Action::SeekUp] |= ImGui::IsKeyDown(ImGuiKey_F5);
-        values[(size_t)Action::SeekDown] |= ImGui::IsKeyDown(ImGuiKey_F6);
-        values[(size_t)Action::MemoryPrevious] |= ImGui::IsKeyDown(ImGuiKey_F7);
-        values[(size_t)Action::MemoryNext] |= ImGui::IsKeyDown(ImGuiKey_F8);
-        values[(size_t)Action::MouseToggle] |= ImGui::IsKeyDown(ImGuiKey_F12);
+        values[(size_t)Action::MemoryPrevious] = held(Function::MemoryPrevious);
+        values[(size_t)Action::MemoryNext] = held(Function::MemoryNext);
+        values[(size_t)Action::SeekUp] = held(Function::SeekUp);
+        values[(size_t)Action::SeekDown] = held(Function::SeekDown);
+        values[(size_t)Action::MouseToggle] = held(Function::Mouse);
     }
     else {
-        values[(size_t)Action::VolumeDown] |= ImGui::IsKeyDown(ImGuiKey_Minus);
-        values[(size_t)Action::VolumeUp] |= ImGui::IsKeyDown(ImGuiKey_Equal);
+        // The desktop frontend keeps its fixed layout: volume on the left,
+        // mouse buttons under the right index finger, next to the right stick.
+        const ButtonSet& state = mapper.state();
+        values[(size_t)Action::VolumeUp] |= state[(size_t)Button::L1];
+        values[(size_t)Action::VolumeDown] |= state[(size_t)Button::L2];
+        leftClick = state[(size_t)Button::R2];
+        rightClick = state[(size_t)Button::R1];
     }
 
     VirtualMouseConfig effectiveMouse = mouseConfig;
@@ -222,6 +248,16 @@ void ControllerInput::update(float deltaTime, float deadzone, const VirtualMouse
     for (size_t i = 0; i < values.size(); ++i) {
         set(static_cast<Action>(i), values[i], deltaTime);
     }
+    // A button that served as the modifier of a combination must not also
+    // count as tapped or long-pressed.
+    auto spend = [&](Function function, Action action) {
+        if (!frame.chordUsed[(size_t)function]) { return; }
+        ButtonState& state = buttons[static_cast<size_t>(action)];
+        state.longFired = true;
+        state.longPressed = false;
+    };
+    spend(Function::Mute, Action::Mute);
+    spend(Function::Menu, Action::Menu);
 }
 
 void ControllerInput::setMouseMode(bool value) {

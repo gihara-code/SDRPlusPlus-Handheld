@@ -253,4 +253,10 @@ void hintsBar(ImDrawList* draw, const Layout& layout, ImVec2 min, ImVec2 max, co
     }
 }
 
+
+std::vector<Hint> panelHints(bool virtualMouse) {
+    if (!virtualMouse) { return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "START", "CLOSE" } }; }
+    return { { "DPAD", "MOVE / CHANGE" }, { "A", "SELECT" }, { "B", "BACK" }, { "R2", "CLICK" }, { "START", "CLOSE" } };
+}
+
 }

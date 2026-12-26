@@ -5,6 +5,7 @@
 #include "controller_input.h"
 #include "handheld_widgets.h"
 #include "radio_controls.h"
+#include "recording_ui.h"
 #include "scanner_engine.h"
 #include "source_controls.h"
 
@@ -26,6 +27,8 @@ public:
     void drawOverlay();
     bool isEnabled() const { return enabled; }
     void setEnabled(bool value, bool persist = true);
+    // Finishes a recording before the program goes away.
+    void shutdown();
 
 private:
     enum class Screen {
@@ -45,6 +48,12 @@ private:
         // Pickers opened from Source and Audio.
         Devices,
         AudioDevices,
+        Recording,
+        Station,
+        Controls,
+        ButtonMapping,
+        Shortcuts,
+        ControllerTest,
         Count
     };
 
@@ -170,6 +179,31 @@ private:
     Panel audioDevicesPanel();
     std::vector<handheld::widgets::Hint> mainHints() const;
 
+    // Recording.
+    handheld::ReceptionState receptionState();
+    void updateRecording();
+    void toggleRecording();
+    Panel recordingPanel();
+    Panel stationPanel();
+
+    // Controls: profile, remapping, shortcuts and the test screen.
+    void loadControls();
+    void applyControls(const handheld::ControlConfig& config, bool save = true);
+    void resetControls();
+    void selectProfile(int direction);
+    void startCapture(int function, int shortcut);
+    void updateCapture();
+    void runShortcuts();
+    // SDRPP_HANDHELD_SCRIPT: timed button presses for tests without hands.
+    void loadScript();
+    void runScript();
+    const handheld::ProfileInfo& profileInUse() const;
+    std::string buttonLabel(handheld::Function function) const;
+    Panel controlsPanel();
+    Panel mappingPanel();
+    Panel shortcutsPanel();
+    Panel testPanel();
+
     // Drawing.
     void drawMainView(const handheld::widgets::Layout& layout, bool panelOpen, const std::vector<handheld::widgets::Hint>& hints);
     // showFrequency: compact menus hide the large readout.
@@ -185,6 +219,19 @@ private:
     handheld::RadioControls radio;
     handheld::SourceControls sourceControls;
     handheld::AudioOutputControls audioOutput;
+    handheld::RecordingUI recording;
+    std::string detectedProfile;
+    // Function or shortcut being captured, -1 if none.
+    int captureFunction = -1;
+    int captureShortcut = -1;
+    double captureUntil = 0.0;
+    struct ScriptStep {
+        double from = 0.0;
+        double until = 0.0;
+        handheld::ButtonSet buttons;
+        bool quit = false;
+    };
+    std::vector<ScriptStep> script;
     // Device lists, read when their menu opens (a scan is slow).
     std::vector<std::string> deviceNames;
     std::vector<std::string> audioDeviceNames;

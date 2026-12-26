@@ -114,4 +114,10 @@ void SourceControls::setDevice(int index) const {
     if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_SET_DEVICE, &index, nullptr); }
 }
 
+SourceControlHardware SourceControls::hardware() const {
+    SourceControlHardware value;
+    if (available()) { core::modComManager.callInterface(interfaceName, SOURCE_CONTROL_IFACE_GET_HARDWARE, nullptr, &value); }
+    return value;
+}
+
 }
