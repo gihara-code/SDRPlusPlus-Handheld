@@ -194,7 +194,7 @@ void RecordingUI::init(const std::string& rootDirectory, const RadioControls* ra
         { "version", HANDHELD_VERSION },
         { "sdrpp_version", VERSION_STR },
         { "git_commit", textOrNull(SDRPP_GIT_COMMIT) },
-        { "os_name", textOrNull(releaseValue(release, "NAME")) },
+        { "os_name", textOrNull(releaseValue(release, "OS_NAME").empty() ? releaseValue(release, "NAME") : releaseValue(release, "OS_NAME")) },
         { "os_version", textOrNull(releaseValue(release, "OS_VERSION").empty() ? releaseValue(release, "VERSION_ID") : releaseValue(release, "OS_VERSION")) },
         { "kernel", nullptr },
         { "librtlsdr_version", textOrNull(SDRPP_RTLSDR_VERSION) },
@@ -471,7 +471,9 @@ void RecordingUI::sample(const ReceptionState& state, double now) {
         }
     }
 
-    if (!active) { return; }
+    // Both exactly zero: the spectrum has not been measured yet, so there is
+    // nothing to report (a real bin is never exactly 0 dBFS with 0 dB SNR).
+    if (!active || (gui::waterfall.selectedVFOSNR == 0.0f && gui::waterfall.selectedVFOStrength == 0.0f)) { return; }
     lastSnr = gui::waterfall.selectedVFOSNR;
     lastLevel = gui::waterfall.selectedVFOStrength;
     level.add(lastLevel);
