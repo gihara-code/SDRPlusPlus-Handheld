@@ -121,10 +121,12 @@ namespace rds {
 
         bool countryCodeValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }
         uint8_t getCountryCode() { std::lock_guard<std::mutex> lck(groupMtx); return countryCode; }
-        uint16_t getPI() {
-            std::lock_guard<std::mutex> lck(groupMtx);
-            return (uint16_t)((countryCode << 12) | ((uint8_t)programCoverage << 8) | programRefNumber);
-        }
+        // A single corrected group is not enough: noise decodes into random
+        // ones. The PI counts once three groups in a row carried the same one,
+        // and stays until another is confirmed or the decoder is reset.
+        bool piConfirmed() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid() && confirmedPi >= 0; }
+        uint16_t getPI() { std::lock_guard<std::mutex> lck(groupMtx); return (uint16_t)confirmedPi; }
+        ProgramType getConfirmedProgramType() { std::lock_guard<std::mutex> lck(groupMtx); return confirmedProgramType; }
         bool programCoverageValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }
         uint8_t getProgramCoverage() { std::lock_guard<std::mutex> lck(groupMtx); return programCoverage; }
         bool programRefNumberValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }
@@ -175,6 +177,10 @@ namespace rds {
         uint8_t programRefNumber;
         bool trafficProgram;
         ProgramType programType;
+        uint16_t piCandidate = 0;
+        int piRepeats = 0;
+        int confirmedPi = -1;
+        ProgramType confirmedProgramType = (ProgramType)0;
 
         // Group type 0
         std::chrono::time_point<std::chrono::high_resolution_clock> group0LastUpdate;

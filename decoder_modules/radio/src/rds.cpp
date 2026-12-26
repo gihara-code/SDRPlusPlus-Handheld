@@ -144,6 +144,12 @@ namespace rds {
         // Decode traffic program and program type
         trafficProgram = (blocks[BLOCK_TYPE_B] >> 20) & 1;
         programType = (ProgramType)((blocks[BLOCK_TYPE_B] >> 15) & 0x1F);
+
+        uint16_t pi = (blocks[BLOCK_TYPE_A] >> 10) & 0xFFFF;
+        piRepeats = (piRepeats && pi == piCandidate) ? std::min(piRepeats + 1, 3) : 1;
+        piCandidate = pi;
+        if (piRepeats >= 3) { confirmedPi = pi; }
+        if (confirmedPi == pi) { confirmedProgramType = programType; }
         
         if (groupType == 0) {
             group0LastUpdate = now;
@@ -210,6 +216,8 @@ namespace rds {
         group2LastUpdate = {};
         programServiceName = "        ";
         psSegments = 0;
+        piRepeats = 0;
+        confirmedPi = -1;
         radioText = std::string(64, ' ');
     }
 
