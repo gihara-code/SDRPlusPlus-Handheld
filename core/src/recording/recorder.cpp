@@ -1,0 +1,457 @@
+#include "recorder.h"
+
+#include <utils/flog.h>
+#include <utils/thread_name.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+
+#ifdef __linux__
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace recording {
+
+bool Recorder::configure(int sampleRate, int prerollSeconds) {
+    std::lock_guard<std::mutex> control(controlMutex);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (recording || sampleRate <= 0 || sampleRate > 768000) { return false; }
+    prerollSeconds = std::clamp(prerollSeconds, 0, 60);
+    size_t frames = (size_t)sampleRate * (prerollSeconds + HEADROOM_SECONDS);
+    if (sampleRate != rate || prerollSeconds != preroll || frames != capacity) {
+        ring.assign(frames * 2, 0);
+        ring.shrink_to_fit();
+        capacity = frames;
+        rate = sampleRate;
+        preroll = prerollSeconds;
+        historyStart = writeCount;
+    }
+    return true;
+}
+
+bool Recorder::release() {
+    std::lock_guard<std::mutex> control(controlMutex);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (recording) { return false; }
+        std::vector<int16_t>().swap(ring);
+        capacity = 0;
+        rate = 0;
+        preroll = 0;
+        historyStart = writeCount;
+    }
+    if (writer.joinable()) { writer.join(); }
+    return true;
+}
+
+int Recorder::sampleRate() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return rate;
+}
+
+int Recorder::prerollSeconds() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return preroll;
+}
+
+bool Recorder::allocated() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return capacity != 0;
+}
+
+void Recorder::push(const float* stereo, size_t frames) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!capacity) { return; }
+    size_t take = std::min(frames, capacity);
+    if (recording) {
+        size_t space = capacity - (size_t)(writeCount - readCount);
+        take = std::min(take, space);
+        if (!stopping) { dropped += frames - take; }
+    }
+    size_t done = 0;
+    while (done < take) {
+        size_t at = (size_t)((writeCount + done) % capacity);
+        size_t count = std::min(take - done, capacity - at);
+        int16_t* out = &ring[at * 2];
+        const float* in = stereo + done * 2;
+        for (size_t i = 0; i < count * 2; ++i) {
+            float value = std::min(std::max(in[i] * 32767.0f, -32768.0f), 32767.0f);
+            out[i] = (int16_t)(value + (value >= 0.0f ? 0.5f : -0.5f));
+        }
+        done += count;
+    }
+    writeCount += take;
+    if (recording && writeCount - readCount >= (uint64_t)rate / 10) { wake.notify_one(); }
+}
+
+void Recorder::discardPreroll() {
+    std::lock_guard<std::mutex> lock(mutex);
+    historyStart = writeCount;
+    carry = false;
+}
+
+double Recorder::prerollAvailable() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!rate) { return 0.0; }
+    return (double)std::min<uint64_t>(writeCount - historyStart, (uint64_t)preroll * rate) / rate;
+}
+
+uint64_t Recorder::capturedFrames() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return writeCount;
+}
+
+bool Recorder::start(const StartRequest& value) {
+    std::lock_guard<std::mutex> control(controlMutex);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (recording) { return false; }
+        if (!capacity) {
+            result.error = "no audio stream";
+            return false;
+        }
+        if (!formatAvailable(value.format)) {
+            result.error = std::string(formatName(value.format)) + " is not available in this build";
+            return false;
+        }
+    }
+    if (writer.joinable()) { writer.join(); }
+    std::lock_guard<std::mutex> lock(mutex);
+    request = value;
+    request.channels = std::clamp(request.channels, 1, 2);
+    uint64_t wanted = carry ? capacity : (uint64_t)preroll * rate;
+    uint64_t included = std::min({ writeCount - historyStart, wanted, (uint64_t)capacity });
+    prerollFrames = carry ? 0 : included;
+    carry = false;
+    fileStart = readCount = writeCount - included;
+    startTime = std::chrono::system_clock::now() - std::chrono::milliseconds(included * 1000 / rate);
+    endTime = startTime;
+    fileFrames = 0;
+    dropped = 0;
+    peak = squareSum = 0.0;
+    clipped = 0;
+    events = json::array();
+    eventsTruncated = false;
+    stopping = false;
+    finalizing = false;
+    stopReason.clear();
+    recording = true;
+    recordingId = makeUuid();
+    if (request.sessionId.empty()) { request.sessionId = makeUuid(); }
+    result.error.clear();
+    result.reason.clear();
+    result.file.clear();
+    result.path.clear();
+    result.bytes = 0;
+    result.sessionId = request.sessionId;
+    result.part = request.part;
+    writer = std::thread(&Recorder::run, this);
+    return true;
+}
+
+void Recorder::stop(const std::string& reason) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!recording || stopping) { return; }
+    stopping = true;
+    stopReason = reason;
+    stopCount = writeCount;
+    // What comes next is history for the next file; what is here already is
+    // in this one and must not be repeated.
+    historyStart = stopCount;
+    wake.notify_one();
+}
+
+void Recorder::shutdown(const std::string& reason) {
+    stop(reason);
+    std::lock_guard<std::mutex> control(controlMutex);
+    if (writer.joinable()) { writer.join(); }
+}
+
+double Recorder::positionSeconds() const {
+    if (!rate) { return 0.0; }
+    uint64_t end = stopping ? stopCount : writeCount;
+    int64_t frames = (int64_t)(end - fileStart) - (int64_t)dropped;
+    return recording ? std::max<int64_t>(frames, 0) / (double)rate : (double)fileFrames / rate;
+}
+
+Status Recorder::status() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    Status status = result;
+    status.state = !recording ? Status::State::Idle : (finalizing || stopping) ? Status::State::Finalizing : Status::State::Recording;
+    status.seconds = positionSeconds();
+    status.droppedFrames = dropped;
+    return status;
+}
+
+bool Recorder::active() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return recording;
+}
+
+void Recorder::updateContext(const json& context) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (recording) { request.context = context; }
+}
+
+void Recorder::appendEvent(const std::string& type, const json& details) {
+    if ((int)events.size() >= MAX_EVENTS) {
+        eventsTruncated = true;
+        return;
+    }
+    json event = details.is_object() ? details : json::object();
+    event["type"] = type;
+    event["utc"] = isoUtc(std::chrono::system_clock::now());
+    event["position_s"] = std::round(positionSeconds() * 1000.0) / 1000.0;
+    events.push_back(event);
+}
+
+void Recorder::addEvent(const std::string& type, const json& details) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (recording && !finalizing) { appendEvent(type, details); }
+}
+
+json Recorder::document(const std::string& state, const std::string& reason, bool finalized) {
+    std::lock_guard<std::mutex> lock(mutex);
+    double duration = rate ? (double)fileFrames / rate : 0.0;
+    double prerollSeconds = rate ? (double)prerollFrames / rate : 0.0;
+    auto decibels = [](double value) { return value > 0.0 ? json(std::round(200.0 * std::log10(value)) / 10.0) : json(); };
+
+    json out = request.context.is_object() ? request.context : json::object();
+    out["schema"] = SCHEMA_NAME;
+    out["schema_version"] = SCHEMA_VERSION;
+    out["recording_id"] = recordingId;
+    out["session_id"] = request.sessionId;
+    out["part"] = request.part;
+    out["state"] = state;
+    out["finalization"] = { { "reason", reason.empty() ? json() : json(reason) }, { "finalized", finalized }, { "recovered", false } };
+    out["audio_file"] = stem + "." + formatExtension(request.format);
+    out["metadata_file"] = stem + ".json";
+    out["size_bytes"] = encoder ? encoder->bytes() : result.bytes;
+    out["time"] = {
+        { "start_utc", isoUtc(startTime) },
+        { "end_utc", finalized ? json(isoUtc(endTime)) : json() },
+        { "utc_offset_minutes", utcOffsetMinutes(startTime) },
+        { "duration_s", duration },
+    };
+
+    json audio = {
+        { "format", formatName(request.format) },
+        { "encoder", encoder ? json(encoder->name()) : json() },
+        { "encoder_version", encoder ? json(encoder->version()) : json() },
+        { "bitrate_kbps", request.format == Format::MP3 ? json(request.options.mp3Bitrate) : json() },
+        { "flac_level", request.format == Format::FLAC ? json(request.options.flacLevel) : json() },
+        { "sample_rate_hz", encoder ? encoder->storedSampleRate() : rate },
+        { "input_sample_rate_hz", rate },
+        { "channels", request.channels },
+        { "bits_per_sample", request.format == Format::MP3 ? json() : json(16) },
+        { "duration_s", duration },
+        { "preroll_configured_s", preroll },
+        { "preroll_recorded_s", std::min(prerollSeconds, duration) },
+        { "dropped_samples", dropped },
+        { "peak_dbfs", decibels(peak) },
+        { "rms_dbfs", decibels(fileFrames ? std::sqrt(squareSum / (2.0 * fileFrames)) : 0.0) },
+        { "clipped_samples", clipped },
+    };
+    out["audio"] = audio;
+    out["events"] = events;
+    out["events_truncated"] = eventsTruncated;
+    return out;
+}
+
+bool Recorder::writeDocument(const std::string& state, const std::string& reason, bool finalized, bool durable) {
+    json out = document(state, reason, finalized);
+    std::string path = (fs::path(request.directory) / (stem + ".json")).string();
+    return writeAtomic(path, out.dump(2, ' ', false, json::error_handler_t::replace) + "\n", durable);
+}
+
+bool Recorder::openFile(TimePoint start) {
+    std::error_code error;
+    fs::create_directories(request.directory, error);
+    if (!fs::is_directory(request.directory, error)) {
+        std::lock_guard<std::mutex> lock(mutex);
+        result.reason = "directory_unavailable";
+        result.error = "cannot use " + request.directory;
+        return false;
+    }
+    fs::space_info space = fs::space(request.directory, error);
+    if (!error && space.available < request.minFreeBytes) {
+        std::lock_guard<std::mutex> lock(mutex);
+        result.reason = "disk_full";
+        result.error = "not enough free space";
+        return false;
+    }
+    std::string name = uniqueStem(request.directory, fileTimestamp(start) + "_" + sanitizeName(request.label));
+    auto created = createEncoder(request.format);
+    std::string path = (fs::path(request.directory) / (name + "." + formatExtension(request.format))).string();
+    if (!created || !created->open(path, rate, request.channels, request.options)) {
+        std::lock_guard<std::mutex> lock(mutex);
+        result.reason = "encoder_error";
+        result.error = created ? created->error() : "format not available";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    stem = name;
+    encoder = std::move(created);
+    result.file = name + "." + formatExtension(request.format);
+    result.path = path;
+    return true;
+}
+
+void Recorder::run() {
+    utils::setThreadName("rec-writer");
+#ifdef __linux__
+    // Below the receiver: encoding can wait, the buffer absorbs it.
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+#endif
+    std::string reason;
+    bool failed = false;
+    std::string failure;
+
+    if (openFile(startTime)) {
+        writeDocument("recording", "", false, true);
+
+        std::vector<int16_t> chunk;
+        using Clock = std::chrono::steady_clock;
+        auto lastSync = Clock::now();
+        auto lastDocument = lastSync;
+        while (true) {
+            size_t count = 0;
+            bool done = false;
+            uint64_t lost = 0;
+            {
+                std::unique_lock<std::mutex> lock(mutex);
+                uint64_t end = stopping ? stopCount : writeCount;
+                if (!stopping && end - readCount < (uint64_t)rate / 10) {
+                    wake.wait_for(lock, std::chrono::milliseconds(200));
+                    end = stopping ? stopCount : writeCount;
+                }
+                count = (size_t)std::min<uint64_t>(end - readCount, 4096);
+                chunk.resize(count * 2);
+                size_t copied = 0;
+                while (copied < count) {
+                    size_t at = (size_t)((readCount + copied) % capacity);
+                    size_t part = std::min(count - copied, capacity - at);
+                    std::memcpy(&chunk[copied * 2], &ring[at * 2], part * 2 * sizeof(int16_t));
+                    copied += part;
+                }
+                readCount += count;
+                done = stopping && readCount >= stopCount;
+                if (stopping) { reason = stopReason; }
+                lost = dropped;
+            }
+
+            if (count) {
+                if (!encoder->write(chunk.data(), count)) {
+                    failed = true;
+                    reason = "write_error";
+                    break;
+                }
+                for (int16_t sample : chunk) {
+                    double value = sample / 32768.0;
+                    squareSum += value * value;
+                    peak = std::max(peak, std::abs(value));
+                    clipped += sample >= 32767 || sample <= -32768;
+                }
+                std::lock_guard<std::mutex> lock(mutex);
+                fileFrames += count;
+                result.bytes = encoder->bytes();
+            }
+            if (done) { break; }
+
+            if (lost > (uint64_t)rate * 2) {
+                // Two seconds lost: this device cannot keep up with the format.
+                reason = "overload";
+                failed = true;
+                failure = "the encoder could not keep up";
+                addEvent("overload", { { "dropped_samples", lost } });
+                break;
+            }
+            if (encoder->bytes() >= request.maxFileBytes) {
+                reason = "size_limit";
+                break;
+            }
+            auto now = Clock::now();
+            if (now - lastSync >= std::chrono::seconds(2)) {
+                lastSync = now;
+                std::error_code error;
+                fs::space_info space = fs::space(request.directory, error);
+                if (error) {
+                    failed = true;
+                    reason = "directory_unavailable";
+                    break;
+                }
+                if (space.available < request.minFreeBytes) {
+                    reason = "disk_full";
+                    break;
+                }
+                if (!encoder->sync()) {
+                    failed = true;
+                    reason = "write_error";
+                    break;
+                }
+            }
+            if (now - lastDocument >= std::chrono::seconds(10)) {
+                lastDocument = now;
+                if (!encoder->sync(true)) {
+                    failed = true;
+                    reason = "write_error";
+                    break;
+                }
+                writeDocument("recording", "", false, true);
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (!stopping) {
+                // Ended on its own: keep the capture side consistent.
+                stopping = true;
+                stopCount = readCount;
+                carry = reason == "size_limit";
+                historyStart = carry ? readCount : writeCount;
+            }
+            finalizing = true;
+            endTime = std::chrono::system_clock::now();
+        }
+        if (!encoder->close()) {
+            failed = true;
+            if (reason != "overload") { reason = "write_error"; }
+        }
+        if (failed && failure.empty()) { failure = encoder->error().empty() ? reason : encoder->error(); }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            result.bytes = encoder->bytes();
+        }
+        std::string state = failed ? "incomplete" : "complete";
+        json out = document(state, reason, !failed);
+        std::string path = (fs::path(request.directory) / (stem + ".json")).string();
+        bool saved = writeAtomic(path, out.dump(2, ' ', false, json::error_handler_t::replace) + "\n", true) &&
+            appendIndex(request.directory, out);
+        if (!saved && failure.empty()) { failure = "could not write the metadata"; }
+        flog::info("Recorder: {0} closed ({1}), {2} bytes, {3} samples dropped", result.file, reason,
+            (uint64_t)encoder->bytes(), (uint64_t)dropped);
+    }
+
+    std::lock_guard<std::mutex> lock(mutex);
+    if (encoder) {
+        result.reason = reason;
+        result.error = failure;
+    }
+    else {
+        flog::error("Recorder: {0}", result.error);
+    }
+    encoder.reset();
+    recording = false;
+    stopping = false;
+    finalizing = false;
+    ++result.finished;
+}
+
+}

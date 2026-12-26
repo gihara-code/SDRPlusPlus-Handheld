@@ -1,0 +1,142 @@
+#pragma once
+
+#include "encoder.h"
+#include "metadata.h"
+
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+// Recording session: a bounded buffer of demodulated audio filled by the
+// capture thread, and a writer thread that encodes it and keeps the sidecar
+// JSON up to date. The same buffer holds the pre-recording history, so the
+// file starts exactly where the history does: nothing lost or repeated.
+// The capture side never blocks on the disk; when the writer cannot keep up,
+// audio is dropped from the recording, never from the receiver.
+
+namespace recording {
+
+struct StartRequest {
+    std::string directory;
+    Format format = Format::WAV;
+    EncoderOptions options;
+    int channels = 2;
+    // Name after the timestamp, e.g. "99.700MHz_WFM_STATION".
+    std::string label = "audio";
+    // Same for every file of one listening session.
+    std::string sessionId;
+    int part = 1;
+    // Sidecar sections provided by the program (rf, signal, station...).
+    nlohmann::json context = nlohmann::json::object();
+    // Stop rather than fill the medium, or grow a file past what FAT allows.
+    uint64_t minFreeBytes = 64ull << 20;
+    uint64_t maxFileBytes = 2000000000ull;
+};
+
+struct Status {
+    enum class State { Idle, Recording, Finalizing };
+    State state = State::Idle;
+    double seconds = 0.0; // audio in the current or last file
+    uint64_t bytes = 0;
+    uint64_t droppedFrames = 0;
+    std::string file;     // name of the current or last audio file
+    std::string path;     // full path of it
+    std::string sessionId;
+    int part = 1;
+    // Why the last file ended ("user", "disk_full"...) and, on failure, what
+    // went wrong. Valid once state is Idle again.
+    std::string reason;
+    std::string error;
+    // Grows with every finished file, failed or not.
+    unsigned int finished = 0;
+};
+
+class Recorder {
+public:
+    Recorder() = default;
+    Recorder(const Recorder&) = delete;
+    ~Recorder() { shutdown(); }
+
+    // Allocates the buffer for this rate, keeping prerollSeconds of history.
+    // Fails while recording. A new rate or length discards the history.
+    bool configure(int sampleRate, int prerollSeconds);
+    // Frees the buffer (nothing to record or remember). Fails while recording.
+    bool release();
+    int sampleRate() const;
+    int prerollSeconds() const;
+    bool allocated() const;
+
+    // Capture thread: interleaved stereo frames in -1..1.
+    void push(const float* stereo, size_t frames);
+    // The history no longer belongs to what is being received.
+    void discardPreroll();
+    // History available to the next recording, and all frames ever pushed.
+    double prerollAvailable() const;
+    uint64_t capturedFrames() const;
+
+    // False (with the reason in status().error) if it cannot start.
+    bool start(const StartRequest& request);
+    // Asynchronous: the writer drains what was captured and closes the file.
+    void stop(const std::string& reason);
+    // stop() and wait for the file to be closed.
+    void shutdown(const std::string& reason = "shutdown");
+
+    Status status() const;
+    bool active() const;
+    // Replaces the program's sidecar sections; written with the next update.
+    void updateContext(const nlohmann::json& context);
+    // Stamped with UTC time and the position in the audio file.
+    void addEvent(const std::string& type, const nlohmann::json& details = nlohmann::json::object());
+
+    static constexpr int HEADROOM_SECONDS = 8;
+    static constexpr int MAX_EVENTS = 500;
+
+private:
+    void run();
+    bool openFile(TimePoint start);
+    nlohmann::json document(const std::string& state, const std::string& reason, bool finalized);
+    bool writeDocument(const std::string& state, const std::string& reason, bool finalized, bool durable);
+    void appendEvent(const std::string& type, const nlohmann::json& details);
+    double positionSeconds() const; // needs mutex
+
+    mutable std::mutex mutex;
+    std::condition_variable wake;
+    std::vector<int16_t> ring; // interleaved stereo
+    size_t capacity = 0;       // frames
+    int rate = 0;
+    int preroll = 0;           // seconds
+    uint64_t writeCount = 0;   // frames pushed
+    uint64_t readCount = 0;    // frames taken by the writer
+    uint64_t historyStart = 0; // oldest frame the next file may include
+    uint64_t fileStart = 0;    // first frame of the current file
+    uint64_t stopCount = 0;    // last frame + 1, once stopping
+    uint64_t dropped = 0;
+    // The last file was split: the next one starts where it ended.
+    bool carry = false;
+    bool recording = false;    // the writer owns [readCount, writeCount)
+    bool stopping = false;
+    bool finalizing = false;
+    std::string stopReason;
+
+    std::thread writer;
+    std::mutex controlMutex; // start/stop/configure from the program
+
+    // Current file; written by the writer thread after start().
+    StartRequest request;
+    std::unique_ptr<AudioEncoder> encoder;
+    std::string stem;
+    std::string recordingId;
+    TimePoint startTime;
+    TimePoint endTime;
+    uint64_t prerollFrames = 0;
+    uint64_t fileFrames = 0;
+    double peak = 0.0;
+    double squareSum = 0.0;
+    uint64_t clipped = 0;
+    nlohmann::json events = nlohmann::json::array();
+    bool eventsTruncated = false;
+    Status result;
+};
+
+}
