@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sdrpp-handheld.recording 1.x sidecar",
+  "type": "object",
+  "required": ["schema", "schema_version", "recording_id", "session_id", "part", "state", "finalization",
+    "audio_file", "metadata_file", "size_bytes", "time", "audio", "events", "events_truncated"],
+  "properties": {
+    "schema": { "const": "sdrpp-handheld.recording" },
+    "schema_version": { "type": "string", "pattern": "^1\\.[0-9]+$" },
+    "recording_id": { "type": "string", "format": "uuid" },
+    "session_id": { "type": "string", "format": "uuid" },
+    "part": { "type": "integer", "minimum": 1 },
+    "state": { "enum": ["recording", "complete", "incomplete"] },
+    "finalization": {
+      "type": "object",
+      "required": ["reason", "finalized", "recovered"],
+      "properties": {
+        "reason": { "type": ["string", "null"] },
+        "finalized": { "type": "boolean" },
+        "recovered": { "type": "boolean" }
+      }
+    },
+    "audio_file": { "type": "string", "pattern": "^[^/\\\\]+\\.(wav|mp3|flac)$" },
+    "metadata_file": { "type": "string", "pattern": "^[^/\\\\]+\\.json$" },
+    "size_bytes": { "type": ["integer", "null"], "minimum": 0 },
+    "time": {
+      "type": "object",
+      "required": ["start_utc", "end_utc", "utc_offset_minutes", "duration_s"],
+      "properties": {
+        "start_utc": { "type": "string", "format": "date-time" },
+        "end_utc": { "type": ["string", "null"], "format": "date-time" },
+        "utc_offset_minutes": { "type": "integer" },
+        "duration_s": { "type": "number", "minimum": 0 }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "required": ["format", "sample_rate_hz", "channels", "duration_s"],
+      "properties": {
+        "format": { "enum": ["WAV", "MP3", "FLAC"] },
+        "sample_rate_hz": { "type": "integer" },
+        "channels": { "enum": [1, 2] },
+        "bitrate_kbps": { "type": ["integer", "null"] },
+        "flac_level": { "type": ["integer", "null"], "minimum": 0, "maximum": 8 },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "preroll_configured_s": { "type": "number" },
+        "preroll_recorded_s": { "type": "number" },
+        "dropped_samples": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rf": { "type": "object" },
+    "signal": { "type": "object" },
+    "station": { "type": "object" },
+    "receiver_hardware": { "type": "object" },
+    "antenna": { "type": "object" },
+    "frontend": { "type": "object" },
+    "software": { "type": "object" },
+    "location": { "type": ["object", "null"] },
+    "manual": { "type": "object" },
+    "events": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "required": ["type", "utc", "position_s"],
+        "properties": {
+          "type": { "type": "string" },
+          "utc": { "type": "string", "format": "date-time" },
+          "position_s": { "type": "number" }
+        }
+      }
+    },
+    "events_truncated": { "type": "boolean" }
+  }
+}
