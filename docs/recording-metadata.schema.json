@@ -43,6 +43,7 @@
         "bitrate_kbps": { "type": ["integer", "null"] },
         "flac_level": { "type": ["integer", "null"], "minimum": 0, "maximum": 8 },
         "duration_s": { "type": "number", "minimum": 0 },
+        "capture_gain_db": { "type": "number" },
         "preroll_configured_s": { "type": "number" },
         "preroll_recorded_s": { "type": "number" },
         "dropped_samples": { "type": "integer", "minimum": 0 }

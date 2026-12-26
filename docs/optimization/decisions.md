@@ -102,3 +102,4 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 ## Observações (versão antiga, antes do NEON)
 - Mono: 199,7% e 0,5 falhas/min. 30 fps: 195,3% e 5,5/min. 1,024 MS/s: 191,2% e 20,5/min.
   Econômico (tudo junto): 184,1% e 0/min. São paliativos de configuração, não otimização de código.
+- **2026-12-26 - folga de nível na gravação em AM/SSB/CW**, X55: o AGC mira 1,0 e o gravador captura antes do volume, então AM saturava 28% das amostras (MP3, 7,350 MHz). Com -12 dB só na captura (`capture_gain_db`): 28 amostras em 66 s (0,0009%), RMS -15,3 dBFS. SSB/CW não foram gravados para confirmar. No mesmo dia o X55 reiniciou 30 s após iniciar uma gravação; não se repetiu em 5 min de gravação com coletor de logs, causa desconhecida.

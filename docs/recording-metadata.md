@@ -48,7 +48,9 @@ Required in every file: `schema`, `schema_version`, `recording_id`, `session_id`
 
 ### `audio`
 
-`format` (`WAV`, `MP3`, `FLAC`), `encoder`, `encoder_version`, `bitrate_kbps` (MP3), `flac_level` (FLAC), `sample_rate_hz` (stored), `input_sample_rate_hz`, `channels`, `bits_per_sample` (null for MP3), `duration_s`, `preroll_configured_s`, `preroll_recorded_s`, `dropped_samples` (frames lost because the writer could not keep up), `peak_dbfs`, `rms_dbfs`, `clipped_samples`.
+`format` (`WAV`, `MP3`, `FLAC`), `encoder`, `encoder_version`, `bitrate_kbps` (MP3), `flac_level` (FLAC), `sample_rate_hz` (stored), `input_sample_rate_hz`, `channels`, `bits_per_sample` (null for MP3), `duration_s`, `preroll_configured_s`, `preroll_recorded_s`, `dropped_samples` (frames lost because the writer could not keep up), `peak_dbfs`, `rms_dbfs`, `clipped_samples`, `capture_gain_db`.
+
+`capture_gain_db` is the level applied to the audio before it was stored: -12 in AM, DSB, USB, LSB and CW (their automatic gain control peaks above full scale), 0 otherwise. A mode change during a recording adds a `capture_gain` event with the new value. The level, peak and RMS figures describe the stored file.
 
 The audio is taken after demodulation and filtering and **before volume and mute**.
 

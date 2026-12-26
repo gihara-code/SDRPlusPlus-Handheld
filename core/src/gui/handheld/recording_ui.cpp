@@ -313,6 +313,19 @@ int RecordingUI::channelCount() const {
     return radio && radio->available() && radio->mode() == RADIO_IFACE_MODE_WFM && radio->stereo() ? 2 : 1;
 }
 
+// AM, SSB and CW come out of an AGC aimed at full scale, so their peaks go
+// well above it: record them with headroom. The speaker is not affected.
+static float captureGainDb(int mode) {
+    switch (mode) {
+    case RADIO_IFACE_MODE_AM:
+    case RADIO_IFACE_MODE_DSB:
+    case RADIO_IFACE_MODE_USB:
+    case RADIO_IFACE_MODE_LSB:
+    case RADIO_IFACE_MODE_CW: return -12.0f;
+    default: return 0.0f;
+    }
+}
+
 void RecordingUI::audioHandler(dsp::stereo_t* data, int count, void* ctx) {
     ((RecordingUI*)ctx)->recorder.push((const float*)data, count);
 }
@@ -582,6 +595,8 @@ void RecordingUI::stop() {
 
 std::string RecordingUI::update(const ReceptionState& state, double now) {
     std::string message;
+    // Before the tap is attached, so the first captured audio already has it.
+    recorder.setGain(captureGainDb(radio && radio->available() ? radio->mode() : -1));
     bool exists = sigpath::sinkManager.streamExists(state.stream);
     bool wantTap = exists && (wanted || options.prerollSeconds > 0);
     if (tap && !sigpath::sinkManager.streamExists(tapStream)) { detach(); }

@@ -67,6 +67,9 @@ public:
     int prerollSeconds() const;
     bool allocated() const;
 
+    // Level applied to what is captured from now on, in dB (0 = unchanged).
+    // Negative values keep headroom for audio that peaks above full scale.
+    void setGain(float db);
     // Capture thread: interleaved stereo frames in -1..1.
     void push(const float* stereo, size_t frames);
     // The history no longer belongs to what is being received. Ignored while a
@@ -112,6 +115,9 @@ private:
     size_t capacity = 0;       // frames
     int rate = 0;
     int preroll = 0;           // seconds
+    float gainDb = 0.0f;
+    float gainScale = 32767.0f; // full scale times the capture gain
+    float fileGainDb = 0.0f;    // gain when the current file started
     uint64_t writeCount = 0;   // frames pushed
     uint64_t readCount = 0;    // frames taken by the writer
     uint64_t historyStart = 0; // oldest frame the next file may include

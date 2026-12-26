@@ -70,6 +70,14 @@ bool Recorder::allocated() const {
     return capacity != 0;
 }
 
+void Recorder::setGain(float db) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (db == gainDb) { return; }
+    gainDb = db;
+    gainScale = 32767.0f * std::pow(10.0f, db / 20.0f);
+    if (recording && !stopping && !finalizing) { appendEvent("capture_gain", { { "gain_db", db } }); }
+}
+
 void Recorder::push(const float* stereo, size_t frames) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!capacity) { return; }
@@ -87,7 +95,7 @@ void Recorder::push(const float* stereo, size_t frames) {
         int16_t* out = &ring[at * 2];
         const float* in = stereo + done * 2;
         for (size_t i = 0; i < count * 2; ++i) {
-            float value = std::min(std::max(in[i] * 32767.0f, -32768.0f), 32767.0f);
+            float value = std::min(std::max(in[i] * gainScale, -32768.0f), 32767.0f);
             out[i] = (int16_t)(value + (value >= 0.0f ? 0.5f : -0.5f));
         }
         done += count;
@@ -157,6 +165,7 @@ bool Recorder::start(const StartRequest& value) {
     fileFrames = 0;
     peak = squareSum = 0.0;
     clipped = 0;
+    fileGainDb = gainDb;
     events = json::array();
     eventsTruncated = false;
     finalizing = false;
@@ -295,6 +304,7 @@ json Recorder::document(const std::string& state, const std::string& reason, boo
         { "channels", request.channels },
         { "bits_per_sample", request.format == Format::MP3 ? json() : json(16) },
         { "duration_s", duration },
+        { "capture_gain_db", fileGainDb },
         { "preroll_configured_s", preroll },
         { "preroll_recorded_s", std::min(prerollSeconds, duration) },
         { "dropped_samples", dropped },

@@ -397,6 +397,27 @@ int main(int argc, char** argv) {
         json document = check(directory, recorder.status(), "overload");
         assert(document["state"] == "incomplete" && document["audio"]["dropped_samples"].get<uint64_t>() > 2 * RATE);
     }
+    // Capture gain: audio above full scale keeps its shape, and the sidecar
+    // says how much it was lowered.
+    {
+        Recorder recorder;
+        recorder.setGain(-12.0f);
+        assert(recorder.configure(RATE, 0));
+        assert(recorder.start(request(directory, Format::WAV, 1)));
+        std::vector<float> loud(RATE * 2, 2.0f);
+        recorder.push(loud.data(), RATE);
+        recorder.stop("user");
+        waitIdle(recorder);
+        Status status = recorder.status();
+        json document = json::parse(readAll((directory / status.file).replace_extension(".json")));
+        assert(document["audio"]["capture_gain_db"] == -12.0);
+        assert(document["audio"]["clipped_samples"] == 0);
+        std::string wav = readAll(directory / status.file);
+        int sample = (int16_t)((unsigned char)wav[44] | ((unsigned char)wav[45] << 8));
+        assert(std::abs(sample - 16461) <= 2);
+        ++files;
+    }
+
     // Write failure: the process may not grow a file past 64 KiB.
     {
         std::signal(SIGXFSZ, SIG_IGN);
