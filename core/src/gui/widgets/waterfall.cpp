@@ -129,7 +129,8 @@ namespace ImGui {
                                       text, style::uiScale);
             printAndScale(freq, buf);
             ImVec2 txtSz = ImGui::CalcTextSize(buf);
-            window->DrawList->AddText(ImVec2(roundf(xPos - (txtSz.x / 2.0)), fftAreaMax.y + txtSz.y), text, buf);
+            float labelY = std::min<float>(txtSz.y, freqScaleHeight - txtSz.y - 2.0f);
+            window->DrawList->AddText(ImVec2(roundf(xPos - (txtSz.x / 2.0)), fftAreaMax.y + labelY), text, buf);
         }
 
         // Data
@@ -189,6 +190,21 @@ namespace ImGui {
         }
         
         ImVec2 mPos = ImGui::GetMousePos();
+
+        if (waterfallVFOMarks) {
+            float line = std::max(1.0f, roundf(style::uiScale));
+            for (auto const& [name, vfo] : vfos) {
+                // An edge clamped to the view is not where the filter ends.
+                const float edges[2] = { vfo->wfRectMin.x, vfo->wfRectMax.x };
+                const bool clamped[2] = { vfo->leftClamped, vfo->rightClamped };
+                for (int i = 0; i < 2; i++) {
+                    if (clamped[i]) { continue; }
+                    float x = roundf(edges[i]);
+                    window->DrawList->AddRectFilled(ImVec2(x - line, wfMin.y), ImVec2(x + 2.0f * line, wfMax.y), IM_COL32(0, 0, 0, 170));
+                    window->DrawList->AddRectFilled(ImVec2(x, wfMin.y), ImVec2(x + line, wfMax.y), IM_COL32(255, 255, 255, 230));
+                }
+            }
+        }
 
         if (IS_IN_AREA(mPos, wfMin, wfMax) && !gui::mainWindow.lockWaterfallControls && !inputHandled) {
             for (auto const& [name, vfo] : vfos) {
@@ -616,7 +632,8 @@ namespace ImGui {
         bool startVis, endVis;
         uint32_t color, colorTrans;
 
-        float height = ImGui::CalcTextSize("0").y * 2.5f;
+        bool strip = bandplanStripHeight > 0.0f;
+        float height = strip ? bandplanStripHeight : ImGui::CalcTextSize("0").y * 2.5f;
         float bpBottom;
 
         if (bandPlanPos == BANDPLAN_POS_BOTTOM) {
@@ -662,7 +679,7 @@ namespace ImGui {
             }
             if (width >= 1.0) {
                 window->DrawList->AddRectFilled(ImVec2(roundf(aPos), bpBottom - height),
-                                                ImVec2(roundf(bPos), bpBottom), colorTrans);
+                                                ImVec2(roundf(bPos), bpBottom), strip ? color : colorTrans);
                 if (startVis) {
                     window->DrawList->AddLine(ImVec2(roundf(aPos), bpBottom - height - 1),
                                               ImVec2(roundf(aPos), bpBottom - 1), color, style::uiScale);
@@ -672,7 +689,7 @@ namespace ImGui {
                                               ImVec2(roundf(bPos), bpBottom - 1), color, style::uiScale);
                 }
             }
-            if (txtSz.x <= width) {
+            if (!strip && txtSz.x <= width) {
                 window->DrawList->AddText(ImVec2(cPos - (txtSz.x / 2.0), bpBottom - (height / 2.0f) - (txtSz.y / 2.0f)),
                                           IM_COL32(255, 255, 255, 255), bandplan->bands[i].name.c_str());
             }
@@ -701,17 +718,19 @@ namespace ImGui {
         }
 
         int lastWaterfallHeight = waterfallHeight;
+        // Top padding and frequency scale, taken from the FFT area.
+        float fftMargins = freqScaleHeight + (10.0f * style::uiScale);
 
         if (waterfallVisible) {
-            FFTAreaHeight = std::min<int>(FFTAreaHeight, widgetSize.y - (50.0f * style::uiScale));
+            FFTAreaHeight = std::min<int>(FFTAreaHeight, widgetSize.y - fftMargins);
             newFFTAreaHeight = FFTAreaHeight;
-            fftHeight = FFTAreaHeight - (50.0f * style::uiScale);
-            waterfallHeight = widgetSize.y - fftHeight - (50.0f * style::uiScale) - 2;
+            fftHeight = std::max<float>(0.0f, FFTAreaHeight - fftMargins);
+            waterfallHeight = widgetSize.y - fftHeight - fftMargins - 2;
         }
         else {
-            fftHeight = widgetSize.y - (50.0f * style::uiScale);
+            fftHeight = widgetSize.y - fftMargins;
         }
-        dataWidth = widgetSize.x - (60.0f * style::uiScale);
+        dataWidth = widgetSize.x - scaleMarginLeft - (10.0f * style::uiScale);
 
         if (waterfallVisible) {
             // Raw FFT resize
@@ -765,11 +784,11 @@ namespace ImGui {
             latestFFTHold[i] = -1000.0f;
         }
 
-        fftAreaMin = ImVec2(widgetPos.x + (50.0f * style::uiScale), widgetPos.y + (9.0f * style::uiScale));
+        fftAreaMin = ImVec2(widgetPos.x + scaleMarginLeft, widgetPos.y + (9.0f * style::uiScale));
         fftAreaMax = ImVec2(fftAreaMin.x + dataWidth, fftAreaMin.y + fftHeight + 1);
 
         freqAreaMin = ImVec2(fftAreaMin.x, fftAreaMax.y + 1);
-        freqAreaMax = ImVec2(fftAreaMax.x, fftAreaMax.y + (40.0f * style::uiScale));
+        freqAreaMax = ImVec2(fftAreaMax.x, fftAreaMax.y + freqScaleHeight);
 
         wfMin = ImVec2(fftAreaMin.x, freqAreaMax.y + 1);
         wfMax = ImVec2(fftAreaMin.x + dataWidth, wfMin.y + waterfallHeight);
@@ -804,7 +823,15 @@ namespace ImGui {
             lastWidgetPos = widgetPos;
             onPositionChange();
         }
-        if (widgetSize.x != lastWidgetSize.x || widgetSize.y != lastWidgetSize.y) {
+        float marginLeft = std::max<float>(50.0f * style::uiScale,
+            roundf(ImGui::CalcTextSize("-100").x + (10.0f * style::uiScale) + 2.0f));
+        float scaleHeight = std::max<float>(40.0f * style::uiScale,
+            roundf((7.0f * style::uiScale) + ImGui::CalcTextSize("0").y + 3.0f));
+        bool marginsChanged = marginLeft != scaleMarginLeft || scaleHeight != freqScaleHeight;
+        scaleMarginLeft = marginLeft;
+        freqScaleHeight = scaleHeight;
+
+        if (widgetSize.x != lastWidgetSize.x || widgetSize.y != lastWidgetSize.y || marginsChanged) {
             lastWidgetSize = widgetSize;
             onResize();
         }

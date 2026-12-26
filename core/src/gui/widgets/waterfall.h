@@ -183,6 +183,17 @@ namespace ImGui {
         bool bandplanEnabled = false;
         bandplan::BandPlan_t* bandplan = NULL;
 
+        // Small screens: a band plan strip of this height in pixels, without
+        // names (0 = full height), and the filter edges always marked on the
+        // waterfall instead of only under the mouse.
+        float bandplanStripHeight = 0.0f;
+        bool waterfallVFOMarks = false;
+
+        // Room for the dB numbers and the frequency scale, grown to fit the
+        // font (large on high resolution handhelds).
+        float scaleMarginLeft = 50.0f;
+        float freqScaleHeight = 40.0f;
+
         bool mouseInFFTResize = false;
         bool mouseInFreq = false;
         bool mouseInFFT = false;

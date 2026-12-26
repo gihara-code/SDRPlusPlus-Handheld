@@ -81,6 +81,16 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - **2026-12-23:** no RDS, `RationalResampler::reconfigure` arredonda 7812,5 Hz para 7813; a saída real é
   ~4999,68 Hz (-0,0064%), dentro do limite de 0,01% do código.
 
+- **2026-12-25 - interface 640x480** (`display-640`, RG35XX H): faixa do band plan com 6 px sem texto e bordas do
+  filtro sempre marcadas no waterfall. 30 fps, 0 falhas/min, CPU 89,1% (referência 93,1%), RSS 342 MB. É mudança
+  de legibilidade, não de desempenho. Revisão aprovada; ressalva: em filtro de ~1 px as duas marcas se sobrepõem.
+
+- **2026-12-25 - ajuste automático de nível** (`display-640`): ao abrir, ao trocar de banda ou a pedido; piso no
+  percentil 10 - 5 dB, topo no percentil 99 + 10 dB, mínimo 40 dB. Revisão aprovada. Conferido depois com rádio no RG35XX H (HF e FM).
+
+- **2026-12-26 - margens do gráfico** (`display-640`): espaço dos rótulos calculado pela fonte (720p/1080p); com fonte 16
+  nada muda. Compila para os quatro aparelhos. Telas conferidas sem sinal no R36S (640x480) e X55 (720p): sem sobreposição; no X55 o último rótulo de frequência passa da borda direita. 1080p não conferido. X55 com sinal (`display-640`, 180 s, `--perf`, 104,4 MHz, dongle FC0013): 60 fps, 0 falhas/min, CPU 110,7% (ref. 106,5%), sistema 44,2% (45,5%), RSS 253 MB (241 MB).
+
 ## Observações (versão antiga, antes do NEON)
 - Mono: 199,7% e 0,5 falhas/min. 30 fps: 195,3% e 5,5/min. 1,024 MS/s: 191,2% e 20,5/min.
   Econômico (tudo junto): 184,1% e 0/min. São paliativos de configuração, não otimização de código.

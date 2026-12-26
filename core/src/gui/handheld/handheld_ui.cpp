@@ -273,6 +273,7 @@ void HandheldUI::processInput() {
     applyPendingSampleRate();
     logDisplayAndLoad();
     updateRds();
+    updateAutoLevel();
     if (keepMouseMode) { input.setMouseMode(true); }
     if (input.mouseModeActive() != lastMouseMode) {
         lastMouseMode = input.mouseModeActive();
@@ -357,6 +358,7 @@ void HandheldUI::loadSettings() {
     showSpectrum = core::configManager.conf["handheldShowSpectrum"];
     showWaterfall = core::configManager.conf["handheldShowWaterfall"];
     showSMeter = core::configManager.conf["handheldShowSMeter"];
+    autoLevel = core::configManager.conf["handheldAutoLevel"];
     showHints = core::configManager.conf["handheldShowHints"];
     tuningStep = core::configManager.conf["handheldStep"];
     std::string band = core::configManager.conf["handheldBand"];
@@ -420,6 +422,8 @@ void HandheldUI::setEnabled(bool value, bool persist) {
         if (desktopWaterfallVisible) { gui::waterfall.showWaterfall(); }
         else { gui::waterfall.hideWaterfall(); }
         gui::mainWindow.lockWaterfallControls = false;
+        gui::waterfall.bandplanStripHeight = 0.0f;
+        gui::waterfall.waterfallVFOMarks = false;
     }
     appliedFFTHeight = -1;
     waterfallVisibilityApplied = false;
@@ -505,6 +509,67 @@ void HandheldUI::updateBattery() {
         batteryWarning = formatText("LOW BATTERY %d%%", battery.percent);
         batteryWarningUntil = now + 6.0;
     }
+}
+
+void HandheldUI::requestAutoLevel() {
+    autoLevelStart = ImGui::GetTime();
+    autoLevelSamples.clear();
+}
+
+void HandheldUI::updateAutoLevel() {
+    // Never adjust while the desktop UI is in use.
+    if (!enabled) {
+        autoLevelBand = -2;
+        autoLevelStart = -1.0;
+        return;
+    }
+    // Tuning by hand can enter another band without selecting it.
+    int band = activeBand();
+    if (band < 0) {
+        const auto& list = handheld::bands();
+        double frequency = gui::mainWindow.getTunedFrequency();
+        for (int i = 0; i < (int)list.size() && band < 0; ++i) {
+            if (list[i].contains(frequency)) { band = i; }
+        }
+    }
+    if (autoLevel && band != autoLevelBand) {
+        autoLevelBand = band;
+        requestAutoLevel();
+    }
+    if (autoLevelStart < 0.0) { return; }
+    // Wait for data from the new tuning; a sweep jumps around, so start over.
+    if (!gui::mainWindow.isPlaying() || scanner.running()) {
+        requestAutoLevel();
+        return;
+    }
+    double elapsed = ImGui::GetTime() - autoLevelStart;
+    if (elapsed < 0.5) { return; }
+
+    int width = 0;
+    float* line = gui::waterfall.acquireLatestFFT(width);
+    if (line) {
+        for (int i = 0; i < width; ++i) {
+            if (std::isfinite(line[i]) && line[i] > -200.0f) { autoLevelSamples.push_back(line[i]); }
+        }
+        gui::waterfall.releaseLatestFFT();
+    }
+    if (elapsed < 1.5 || autoLevelSamples.size() < 100) { return; }
+
+    // Percentiles, so that neither stations nor a single spike set the scale.
+    auto percentile = [this](float fraction) {
+        auto at = autoLevelSamples.begin() + (size_t)(fraction * (autoLevelSamples.size() - 1));
+        std::nth_element(autoLevelSamples.begin(), at, autoLevelSamples.end());
+        return *at;
+    };
+    float floor = std::round(percentile(0.10f) - 5.0f);
+    float top = std::max(std::round(percentile(0.99f) + 10.0f), floor + 40.0f);
+    // 0 dB is the highest level accepted: keep the 40 dB below it.
+    top = std::min(top, 0.0f);
+    floor = std::min(floor, top - 40.0f);
+    gui::mainWindow.setFFTRange(floor, top);
+    flog::info("Handheld auto level: {0} to {1} dB", (int)gui::mainWindow.getFFTMin(), (int)gui::mainWindow.getFFTMax());
+    autoLevelStart = -1.0;
+    autoLevelSamples.clear();
 }
 
 void HandheldUI::tuneSteps(int count) {
@@ -1497,6 +1562,18 @@ HandheldUI::Panel HandheldUI::displayPanel() {
         toggle("Waterfall", showWaterfall, "handheldShowWaterfall"),
         toggle("SNR meter", showSMeter, "handheldShowSMeter"),
         toggle("Button hints", showHints, "handheldShowHints"),
+        // Left/right turns it off or on, A fits the levels now.
+        { "Auto level", onOff(autoLevel),
+            [this](int direction) {
+                autoLevel = direction > 0;
+                autoLevelBand = -2;
+                if (!autoLevel) { autoLevelStart = -1.0; }
+                saveSetting("handheldAutoLevel", autoLevel);
+            },
+            [this]() {
+                requestAutoLevel();
+                showToast("ADJUSTING LEVELS");
+            } },
     };
     if (!basicMode) {
         // Replaces the desktop's FFT size and Min/Max sliders.
@@ -1516,9 +1593,15 @@ HandheldUI::Panel HandheldUI::displayPanel() {
         float top = gui::mainWindow.getFFTMax();
         float floor = gui::mainWindow.getFFTMin();
         panel.items.push_back({ "Level top", formatText("%.0f dB", top), [this, top, floor](int direction) {
+            autoLevel = false;
+            autoLevelStart = -1.0;
+            saveSetting("handheldAutoLevel", autoLevel);
             gui::mainWindow.setFFTRange(floor, top + direction * 5.0f);
         }, {} });
         panel.items.push_back({ "Level floor", formatText("%.0f dB", floor), [this, top, floor](int direction) {
+            autoLevel = false;
+            autoLevelStart = -1.0;
+            saveSetting("handheldAutoLevel", autoLevel);
             gui::mainWindow.setFFTRange(floor + direction * 5.0f, top);
         }, {} });
     }
@@ -1951,11 +2034,14 @@ void HandheldUI::drawSpectrum(const widgets::Layout& layout, ImVec2 min, ImVec2 
         waterfallVisibilityApplied = true;
         appliedWaterfallVisible = showWaterfall;
     }
-    int desiredFFTHeight = showSpectrum ? (int)(height * (showWaterfall ? 0.5f : 1.0f)) : (int)(50.0f * style::uiScale);
+    int desiredFFTHeight = showSpectrum ? (int)(height * (showWaterfall ? 0.5f : 1.0f)) : (int)(gui::waterfall.freqScaleHeight + 10.0f * style::uiScale);
     if (desiredFFTHeight != appliedFFTHeight) {
         gui::waterfall.setFFTHeight(desiredFFTHeight);
         appliedFFTHeight = desiredFFTHeight;
     }
+    // The band name is already a chip above, and there is no mouse to hover.
+    gui::waterfall.bandplanStripHeight = layout.px(6.0f);
+    gui::waterfall.waterfallVFOMarks = true;
 
     ImGui::SetCursorScreenPos(min);
     ImGui::BeginChild("HandheldSpectrum", ImVec2(max.x - min.x, height), false,

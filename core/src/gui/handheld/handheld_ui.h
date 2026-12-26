@@ -121,6 +121,9 @@ private:
     void toggleMute();
     void showToast(const std::string& message);
     void updateBattery();
+    // Fits the color and graph levels to the noise and signals on screen.
+    void updateAutoLevel();
+    void requestAutoLevel();
 
     // Scanner: seek, scan and band sweep run in the background, whatever
     // screen is open, and show their state in the top bar.
@@ -210,6 +213,12 @@ private:
     bool showSpectrum = true;
     bool showWaterfall = true;
     bool showSMeter = true;
+    bool autoLevel = true;
+    // Band the levels were last fitted for; -2 before the first time.
+    int autoLevelBand = -2;
+    // When the pending measurement started (ImGui time), negative if none.
+    double autoLevelStart = -1.0;
+    std::vector<float> autoLevelSamples;
     bool showHints = true;
     bool waterfallVisibilityApplied = false;
     bool appliedWaterfallVisible = true;

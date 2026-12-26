@@ -152,6 +152,7 @@ int sdrpp_main(int argc, char* argv[]) {
     defConfig["handheldAutoHideCursor"] = true;
     defConfig["handheldShowSpectrum"] = true;
     defConfig["handheldShowWaterfall"] = true;
+    defConfig["handheldAutoLevel"] = true;
     defConfig["handheldShowSMeter"] = true;
     defConfig["handheldShowHints"] = true;
     defConfig["handheldStep"] = 100000.0;

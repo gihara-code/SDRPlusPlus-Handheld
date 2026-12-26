@@ -13,3 +13,5 @@ date,device,label,commit,conf_hash,duration_s,startup_s,fps,cpu_pct,system_pct,u
 2026-12-25,rg35xxh,padrao-fm-estereo,r36s-0.7-18-gf29480a-dirty,padrao,182.21,1.9,30,93.1,31.0,0.0,349,46.3,yes,modo=wfm threads; 104.1 MHz (ajuste para 101.5 nao aplicou); pacote do commit 40e9734
 2026-12-25,x55,dsp-40e9734,r36s-0.7-19-g3fc2f89,05ffd78b,182.79,1.5,60,106.5,45.5,0.0,241,48.9,yes,pacote do commit 40e9734
 2026-12-25,airx,dsp-40e9734,r36s-0.7-20-g5a8ade2,1ebbcd02,186.28,1.5,60,58.3,12.3,0.0,311,60.6,yes,pacote do commit 40e9734
+2026-12-25,rg35xxh,display-640,r36s-0.7-24-g20493c9-dirty,padrao,182.22,1.9,30,89.1,27.9,0.0,342,52.4,yes,modo=wfm
+2026-12-26,x55,display-640,r36s-0.7-24-g20493c9-dirty,05ffd78b,182.85,1.7,60,110.7,44.2,0.0,253,54.4,yes,
