@@ -31,6 +31,8 @@ Test and tuning variables: `SDRPP_REC_MIN_FREE_MB` (default 64), `SDRPP_REC_MAX_
 
 ## Libraries
 
+MP3 and FLAC need `-DOPT_RECORDER_CODECS=ON` (the GLES build scripts pass it); without it the recorder offers WAV only.
+
 | Library | Version (Debian buster arm64) | License | Linking |
 |---|---|---|---|
 | libmp3lame | 3.100-2+b1 | LGPL-2+ | shared, bundled in the package |

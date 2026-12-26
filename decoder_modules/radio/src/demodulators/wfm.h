@@ -174,7 +174,7 @@ namespace demod {
 
         static void fftRedraw(ImGui::WaterFall::FFTRedrawArgs args, void* ctx) {
             WFM* _this = (WFM*)ctx;
-            if (!_this->_rds || !_this->rdsOverlay) { return; }
+            if (!_this->_rds || !_this->rdsOverlay || !_this->rdsDecode.piConfirmed()) { return; }
 
             // Generate string depending on RDS mode
             char buf[256];

@@ -40,7 +40,10 @@ target_compile_definitions(sdrpp_core PUBLIC INSTALL_PREFIX="${CMAKE_INSTALL_PRE
 target_include_directories(sdrpp_core PUBLIC "src/")
 target_include_directories(sdrpp_core PUBLIC "src/imgui")
 
-# Recorder codecs, when their development files are present (WAV is built in).
+# Recorder codecs (WAV is built in). Off unless asked for: the desktop packages
+# list their dependencies by hand. The handheld GLES builds turn it on.
+option(OPT_RECORDER_CODECS "Record MP3 and FLAC, if libmp3lame and libFLAC are present" OFF)
+if (OPT_RECORDER_CODECS)
 find_library(SDRPP_MP3LAME_LIBRARY mp3lame)
 find_path(SDRPP_MP3LAME_INCLUDE lame/lame.h)
 if (SDRPP_MP3LAME_LIBRARY AND SDRPP_MP3LAME_INCLUDE)
@@ -56,6 +59,7 @@ if (SDRPP_FLAC_LIBRARY AND SDRPP_FLAC_INCLUDE)
     target_include_directories(sdrpp_core PRIVATE ${SDRPP_FLAC_INCLUDE})
     target_link_libraries(sdrpp_core PRIVATE ${SDRPP_FLAC_LIBRARY})
     message(STATUS "Recorder: FLAC enabled")
+endif()
 endif()
 
 # Written into the metadata of every recording; empty values are stored as null.

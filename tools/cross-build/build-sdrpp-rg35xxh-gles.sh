@@ -37,6 +37,6 @@ mapfile -t dis < <(sed -n 's/^option(\(OPT_BUILD_[A-Z0-9_]*\) .*/-D\1=OFF/p' $SR
 cmake -S $SRC -B $W/sdrpp-rg35xxh-gles -G Ninja -DCMAKE_TOOLCHAIN_FILE=$TC "${dis[@]}" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DOPT_BACKEND_GLFW=ON -DOPT_BACKEND_GLFW_GLES=ON -DOPT_BACKEND_ANDROID=OFF \
   -DOpenGL_GL_PREFERENCE=LEGACY -DUSE_INTERNAL_LIBCORRECT=ON -DHAVE_SSE=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DOPT_BUILD_RTL_SDR_SOURCE=ON -DOPT_BUILD_RADIO=ON -DOPT_BUILD_AUDIO_SINK=ON -DOPT_BUILD_FREQUENCY_MANAGER=ON
+  -DOPT_RECORDER_CODECS=ON -DOPT_BUILD_RTL_SDR_SOURCE=ON -DOPT_BUILD_RADIO=ON -DOPT_BUILD_AUDIO_SINK=ON -DOPT_BUILD_FREQUENCY_MANAGER=ON
 cmake --build $W/sdrpp-rg35xxh-gles -j$J --target sdrpp rtl_sdr_source radio audio_sink frequency_manager
 file $W/sdrpp-rg35xxh-gles/sdrpp $W/sdrpp-rg35xxh-gles/core/libsdrpp_core.so

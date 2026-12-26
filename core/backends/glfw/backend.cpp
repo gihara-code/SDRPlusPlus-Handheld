@@ -79,7 +79,17 @@ namespace backend {
     // A kill or a closed session ends through the normal exit path, so files
     // being written are finished.
     static volatile std::sig_atomic_t exitSignal = 0;
-    static void exit_signal_handler(int) { exitSignal = 1; }
+    static void exit_signal_handler(int signal) {
+        exitSignal = 1;
+        // A second one kills, should the exit path be stuck (hidden window
+        // blocking in the buffer swap, slow card).
+        std::signal(signal, SIG_DFL);
+    }
+
+    // Leaves alone what the parent asked to ignore (nohup).
+    static void handle_exit_signal(int signal) {
+        if (std::signal(signal, exit_signal_handler) == SIG_IGN) { std::signal(signal, SIG_IGN); }
+    }
 
     static void glfw_error_callback(int error, const char* description) {
         flog::error("Glfw Error {0}: {1}", error, description);
@@ -276,10 +286,10 @@ namespace backend {
         Clock::time_point nextFrame = Clock::now();
         if (maxFrameRate > 0) { flog::info("Frame rate limited to {0} fps", maxFrameRate); }
 
-        std::signal(SIGINT, exit_signal_handler);
-        std::signal(SIGTERM, exit_signal_handler);
+        handle_exit_signal(SIGINT);
+        handle_exit_signal(SIGTERM);
 #ifdef SIGHUP
-        std::signal(SIGHUP, exit_signal_handler);
+        handle_exit_signal(SIGHUP);
 #endif
 
         // Main loop
