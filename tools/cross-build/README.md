@@ -20,6 +20,10 @@ WSL) continuam fixos.
 CPU por aparelho (nos arquivos `sdrpp-*-toolchain.cmake`): X55 `cortex-a55` (ARMv8.2; nao roda em
 A73/A35), Air X `cortex-a73`, R36S `cortex-a35` (ARMv8.0). Confira com `check-isa*.sh`.
 
+`add-audio-codecs.sh` (chamado por `setup-sysroot.sh` e pelos `build-sdrpp-*-gles.sh`) acrescenta
+libmp3lame, libFLAC e libogg do Debian 10 arm64 a um sysroot ja existente; nao faz nada se ja
+estiverem la.
+
 `build-volk.sh` (chamado pelos `build-sdrpp-*.sh`) compila o VOLK 3.1.2: o `libvolk1` do Debian 10
 nao tem kernels NEON no arm64.
 

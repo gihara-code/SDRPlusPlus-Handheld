@@ -13,3 +13,4 @@ if ! { [ -f $SR/usr/include/fftw3.h ] && [ -f $SR/usr/include/c++/8/vector ]; };
     buster $SR "deb http://archive.debian.org/debian buster main"
   python3 "$HERE/fixlinks.py" $SR
 fi
+bash "$HERE/add-audio-codecs.sh"

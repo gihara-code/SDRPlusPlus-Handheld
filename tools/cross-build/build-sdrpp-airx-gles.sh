@@ -32,6 +32,7 @@ if [ ! -f $SR/usr/local/lib/libglfw.so ]; then
   DESTDIR=$SR cmake --install $W/glfw/build
 fi
 bash "$HERE/build-volk.sh"
+bash "$HERE/add-audio-codecs.sh"
 mapfile -t dis < <(sed -n 's/^option(\(OPT_BUILD_[A-Z0-9_]*\) .*/-D\1=OFF/p' $SRC/CMakeLists.txt)
 cmake -S $SRC -B $W/sdrpp-airx-gles -G Ninja -DCMAKE_TOOLCHAIN_FILE=$TC "${dis[@]}" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DOPT_BACKEND_GLFW=ON -DOPT_BACKEND_GLFW_GLES=ON -DOPT_BACKEND_ANDROID=OFF \
