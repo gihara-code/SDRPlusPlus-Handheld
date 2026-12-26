@@ -40,3 +40,4 @@ date,device,label,commit,conf_hash,duration_s,startup_s,fps,cpu_pct,system_pct,u
 2026-12-26,rg35xxh,v09-mode-usb,r36s-0.7-35-g0a0026d-dirty,padrao,45.55,1.5,30,40.8,15.9,0.0,286,49.6,yes,modo=usb threads SDRPP_HANDHELD_SCRIPT=15:select+y;35:select+y
 2026-12-26,rg35xxh,v09-mode-lsb,r36s-0.7-35-g0a0026d-dirty,padrao,45.56,1.5,30,40.1,17.0,0.0,286,49.6,yes,modo=lsb threads SDRPP_HANDHELD_SCRIPT=15:select+y;35:select+y
 2026-12-26,rg35xxh,v09-rdsfix,r36s-0.7-36-g477cece-dirty,padrao,91.13,1.9,30,94.9,30.3,0.0,343,51.2,yes,"modo=wfm BENCH_CONFIG_SED=1s/{/{""handheldRecording"":{""format"":""mp3""},/ SDRPP_HANDHELD_SCRIPT=10:select+y;80:select+y"
+2026-12-26,rg35xxh,v09-reviewfix,r36s-0.7-43-g6ee7e4e,padrao,91.12,1.9,30,91.2,30.0,0.0,346,51.3,yes,"modo=wfm BENCH_CONFIG_SED=1s/{/{""handheldRecording"":{""format"":""wav"",""channels"":2},/ SDRPP_REC_MAX_FILE_MB=2 SDRPP_HANDHELD_SCRIPT=10:select+y;16:right;30:select+y;31:select+y;45:select+y"

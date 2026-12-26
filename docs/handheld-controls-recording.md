@@ -7,11 +7,13 @@
 | Profile | Auto detect (from the device tree), RG35XX H, R36S, X55, Mangmi Air X or Custom. The profile sets where the face buttons are said to be |
 | Swap A/B, Swap X/Y | Independent swaps, applied before any binding |
 | Button mapping | Press the button to use for a function; the function that held it takes the old one |
-| Shortcuts | Record, Mute, Scan, Seek up/down, Save memory, Spectrum view: a single unused button or a two-button combination. LEFT clears |
+| Shortcuts | Record, Mute, Scan, Seek up/down, Save memory, Spectrum view: a single unused button or a two-button combination. LEFT clears. Select + Start (exit) and L1 + R1 (restore) are refused; a single button and a combination that starts with it replace each other; a combination wins over a single shortcut on its last button |
 | Test controller | Shows what is being pressed |
 | Reset defaults | Restores everything |
 
 Default: A confirm, B back, X filter, Y memories, Start menu, Select mute, L1/L2 previous/next memory, R1/R2 seek, R3 mouse, **Select + Y start/stop recording**.
+
+Menu hints show the button to press on the device, swaps included. A button held while the mapping changes does nothing until released.
 
 The D-pad is fixed, and **holding L1 + R1 for 3 s restores the defaults**, so a bad mapping cannot lock the menus. The configuration is stored under `handheldControls` in `config.json`; invalid parts fall back to the defaults.
 
@@ -19,7 +21,7 @@ The gamepad mapping itself is the one of the system (SDL database). gptokeyb key
 
 ## Recording (menu → Recording)
 
-Records the demodulated audio before volume and mute, as WAV (PCM16), MP3 (CBR 64–320 kbit/s, default 128) or FLAC (level 0–8, default 0). Channels: Auto (stereo for WFM stereo), Mono or Stereo. Pre-record: Off, 5, 10, 30 or 60 s of audio from before the button was pressed; it is discarded when the frequency or the mode changes.
+Records the demodulated audio before volume and mute, as WAV (PCM16), MP3 (CBR 64–320 kbit/s, default 128) or FLAC (level 0–8, default 0). Channels: Auto (stereo for WFM stereo), Mono or Stereo. Pre-record: Off, 5, 10, 30 or 60 s of audio from before the button was pressed; it is discarded when the frequency or the mode changes. The station name and RDS of a recording are cleared then too, so they are those of the last station tuned (earlier ones are in `rds_change` events).
 
 A red REC indicator with the time is shown in the top bar. A recording ends when stopped, when the receiver stops, after 30 s without audio (dongle pulled), when the medium is nearly full or on a write error. Files are split before 1900 MB and when the audio sample rate changes.
 
