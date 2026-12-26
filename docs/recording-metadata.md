@@ -113,7 +113,7 @@ python3 tools/recordings/recordings.py rebuild <folder>
 
 ## Example
 
-Sidecar of a 9 minute MP3 recording made on an RG35XX H (30 s of pre-recording configured, 5.66 s available; no station, so `rds` is null):
+Sidecar of a 9 minute MP3 recording made on an RG35XX H (30 s of pre-recording configured, 5.66 s available; no station; `rds` was set to null by hand, because the file was recorded before the PI fix and held a code decoded from noise):
 
 ```json
 {
