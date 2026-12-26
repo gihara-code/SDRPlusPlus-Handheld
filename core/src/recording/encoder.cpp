@@ -109,6 +109,7 @@ bool AudioEncoder::sync(bool durable) {
 bool AudioEncoder::close() {
     if (!file) { return false; }
     bool ok = !failed && finish() && !failed;
+    if (!ok) { salvage(); }
     release();
     if (std::fflush(file)) { ok = fail("write failed: " + std::string(std::strerror(errno))); }
 #ifndef _WIN32
@@ -143,6 +144,21 @@ protected:
     }
 
     bool finish() override { return header(); }
+
+    // The header is rewritten in place (no new space needed), with the sizes
+    // of what actually reached the file.
+    void salvage() override {
+        std::clearerr(file);
+        std::fflush(file);
+        std::clearerr(file);
+        if (std::fseek(file, 0, SEEK_END)) { return; }
+        long size = std::ftell(file);
+        if (size < 44) { return; }
+        uint64_t block = (uint64_t)channelCount * 2;
+        data = std::min<uint64_t>(data, ((uint64_t)size - 44) / block * block);
+        clearFailure();
+        header();
+    }
 
 private:
     bool header() {

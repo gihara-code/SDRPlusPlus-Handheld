@@ -44,7 +44,7 @@ Required in every file: `schema`, `schema_version`, `recording_id`, `session_id`
 
 `start_utc`, `end_utc` (ISO 8601 with milliseconds and `Z`; `end_utc` null until finalized), `utc_offset_minutes` (local timezone at the start), `duration_s` (audio in the file, including pre-record).
 
-`start_utc` is when recording was requested. With pre-record the first `audio.preroll_recorded_s` seconds of the file were heard before it.
+`start_utc` is when the first sample of the file was heard. With pre-record it is earlier than the moment recording was requested, by `audio.preroll_recorded_s` seconds.
 
 ### `audio`
 

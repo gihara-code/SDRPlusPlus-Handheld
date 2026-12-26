@@ -32,6 +32,8 @@ bool Recorder::configure(int sampleRate, int prerollSeconds) {
         rate = sampleRate;
         preroll = prerollSeconds;
         historyStart = writeCount;
+        carry = tail = false;
+        carryDropped = 0;
     }
     return true;
 }
@@ -46,6 +48,8 @@ bool Recorder::release() {
         rate = 0;
         preroll = 0;
         historyStart = writeCount;
+        carry = tail = false;
+        carryDropped = 0;
     }
     if (writer.joinable()) { writer.join(); }
     return true;
@@ -74,6 +78,7 @@ void Recorder::push(const float* stereo, size_t frames) {
         size_t space = capacity - (size_t)(writeCount - readCount);
         take = std::min(take, space);
         if (!stopping) { dropped += frames - take; }
+        else if (carry && !tail) { carryDropped += frames - take; }
     }
     size_t done = 0;
     while (done < take) {
@@ -93,8 +98,20 @@ void Recorder::push(const float* stereo, size_t frames) {
 
 void Recorder::discardPreroll() {
     std::lock_guard<std::mutex> lock(mutex);
+    if (!carry) { historyStart = writeCount; }
+}
+
+bool Recorder::tailPending() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return carry && tail && tailEnd > historyStart;
+}
+
+void Recorder::abandonSplit() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!carry) { return; }
+    carry = tail = false;
+    carryDropped = 0;
     historyStart = writeCount;
-    carry = false;
 }
 
 double Recorder::prerollAvailable() const {
@@ -127,21 +144,26 @@ bool Recorder::start(const StartRequest& value) {
     request = value;
     request.channels = std::clamp(request.channels, 1, 2);
     uint64_t wanted = carry ? capacity : (uint64_t)preroll * rate;
-    uint64_t included = std::min({ writeCount - historyStart, wanted, (uint64_t)capacity });
+    uint64_t end = carry && tail ? tailEnd : writeCount;
+    uint64_t included = std::min({ end - historyStart, wanted, (uint64_t)capacity });
     prerollFrames = carry ? 0 : included;
-    carry = false;
-    fileStart = readCount = writeCount - included;
+    bool ending = carry && tail;
+    dropped = carry ? carryDropped : 0;
+    carryDropped = 0;
+    carry = tail = false;
+    fileStart = readCount = end - included;
     startTime = std::chrono::system_clock::now() - std::chrono::milliseconds(included * 1000 / rate);
     endTime = startTime;
     fileFrames = 0;
-    dropped = 0;
     peak = squareSum = 0.0;
     clipped = 0;
     events = json::array();
     eventsTruncated = false;
-    stopping = false;
     finalizing = false;
-    stopReason.clear();
+    stopping = ending;
+    stopCount = end;
+    stopReason = ending ? tailReason : std::string();
+    if (ending) { historyStart = stopCount; }
     recording = true;
     recordingId = makeUuid();
     if (request.sessionId.empty()) { request.sessionId = makeUuid(); }
@@ -158,7 +180,15 @@ bool Recorder::start(const StartRequest& value) {
 
 void Recorder::stop(const std::string& reason) {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!recording || stopping) { return; }
+    if (!recording) { return; }
+    if (stopping) {
+        if (carry && !tail) {
+            tail = true;
+            tailEnd = writeCount;
+            tailReason = reason;
+        }
+        return;
+    }
     stopping = true;
     stopReason = reason;
     stopCount = writeCount;
@@ -177,7 +207,8 @@ void Recorder::shutdown(const std::string& reason) {
 double Recorder::positionSeconds() const {
     if (!rate) { return 0.0; }
     uint64_t end = stopping ? stopCount : writeCount;
-    int64_t frames = (int64_t)(end - fileStart) - (int64_t)dropped;
+    // writeCount never counted the dropped frames.
+    int64_t frames = (int64_t)(end - fileStart);
     return recording ? std::max<int64_t>(frames, 0) / (double)rate : (double)fileFrames / rate;
 }
 
@@ -415,6 +446,7 @@ void Recorder::run() {
                 stopping = true;
                 stopCount = readCount;
                 carry = reason == "size_limit";
+                tail = false;
                 historyStart = carry ? readCount : writeCount;
             }
             finalizing = true;

@@ -69,8 +69,14 @@ public:
 
     // Capture thread: interleaved stereo frames in -1..1.
     void push(const float* stereo, size_t frames);
-    // The history no longer belongs to what is being received.
+    // The history no longer belongs to what is being received. Ignored while a
+    // split is in progress: that audio belongs to the running session.
     void discardPreroll();
+    // A stop() arrived while a full file was being closed: the audio up to it
+    // is still owed to one more file, which start() ends at that point.
+    bool tailPending() const;
+    // No next file follows the split: its audio is just history again.
+    void abandonSplit();
     // History available to the next recording, and all frames ever pushed.
     double prerollAvailable() const;
     uint64_t capturedFrames() const;
@@ -114,6 +120,10 @@ private:
     uint64_t dropped = 0;
     // The last file was split: the next one starts where it ended.
     bool carry = false;
+    bool tail = false;         // stop() asked for while splitting
+    uint64_t tailEnd = 0;
+    std::string tailReason;
+    uint64_t carryDropped = 0; // lost while splitting, owed to the next file
     bool recording = false;    // the writer owns [readCount, writeCount)
     bool stopping = false;
     bool finalizing = false;

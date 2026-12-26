@@ -93,6 +93,8 @@ private:
     nlohmann::json profile;
     // station.json did not parse: kept aside before anything is written over it.
     bool stationBroken = false;
+    // station.json exists but could not be read: never written over.
+    bool stationUnreadable = false;
     recording::Recorder recorder;
     std::thread recovery;
 
@@ -123,6 +125,7 @@ private:
     double frequencyChangedAt = 0.0;
     int lastMode = -1;
     uint64_t lastCaptured = 0;
+    uint64_t sampledCaptured = 0;
     double audioSeenAt = 0.0;
     bool audioMissing = false;
     double weakSince = -1.0;

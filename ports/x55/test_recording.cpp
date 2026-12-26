@@ -340,6 +340,8 @@ int main(int argc, char** argv) {
         assert(document["state"] == "complete");
         // The next part starts at the sample after the last one, without pre-record.
         std::string first = readAll(directory / recorder.status().file);
+        // A retune while the split is being closed does not drop that audio.
+        recorder.discardPreroll();
         push(recorder, next, 0.5);
         r.maxFileBytes = 2000000000ull;
         r.part = 2;
@@ -351,6 +353,38 @@ int main(int argc, char** argv) {
         std::memcpy(&last, &first[first.size() - 4], 2);
         std::memcpy(&start, &second[44], 2);
         assert((int16_t)(last + 1) == start);
+    }
+    // Stopping while a full file is being closed: one more file takes the audio
+    // up to that moment, and ends there.
+    {
+        Recorder recorder;
+        assert(recorder.configure(RATE, 0));
+        StartRequest r = request(directory, Format::WAV, 2);
+        r.maxFileBytes = 100000;
+        bool caught = false;
+        for (int attempt = 0; attempt < 20 && !caught; ++attempt) {
+            assert(recorder.start(r));
+            push(recorder, next, 2.0);
+            while (recorder.active() && recorder.status().state != Status::State::Finalizing) {}
+            recorder.stop("user");
+            caught = recorder.tailPending();
+            waitIdle(recorder);
+            if (!caught) { recorder.abandonSplit(); }
+        }
+        assert(caught);
+        std::string first = readAll(directory / recorder.status().file);
+        push(recorder, next, 1.0); // after the stop: not part of the file
+        r.maxFileBytes = 2000000000ull;
+        r.part = 2;
+        assert(recorder.start(r));
+        waitIdle(recorder);
+        assert(recorder.status().reason == "user" && !recorder.tailPending());
+        std::string second = readAll(directory / recorder.status().file);
+        int16_t last, start;
+        std::memcpy(&last, &first[first.size() - 4], 2);
+        std::memcpy(&start, &second[44], 2);
+        assert((int16_t)((last + 1) % 20000) == start);
+        assert(second.size() - 44 + first.size() - 44 == 2 * RATE * 4);
     }
     // The writer cannot keep up: audio is dropped and the file is closed, the
     // capture side never waits.
@@ -383,6 +417,9 @@ int main(int argc, char** argv) {
         assert(status.reason == "write_error" && !status.error.empty());
         json document = json::parse(readAll((directory / status.file).replace_extension(".json")));
         assert(document["state"] == "incomplete" && document["finalization"]["finalized"] == false);
+        // The header still describes what reached the file.
+        std::string wav = readAll(directory / status.file);
+        assert(le32(wav, 40) == (wav.size() - 44) / 4 * 4);
     }
 
     if (argc <= 1) { fs::remove_all(directory); }

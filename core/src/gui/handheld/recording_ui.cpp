@@ -216,6 +216,15 @@ void RecordingUI::init(const std::string& rootDirectory, const RadioControls* ra
 void RecordingUI::loadProfile() {
     std::string path = root + "/station.json";
     profile = stationTemplate();
+    stationBroken = stationUnreadable = false;
+    std::error_code error;
+    bool exists = fs::exists(path, error);
+    std::ifstream file(path, std::ios::binary);
+    if (error || (exists && !file)) {
+        flog::warn("Recorder: station.json cannot be read, ignored");
+        stationUnreadable = true;
+        return;
+    }
     std::string text = readFile(path);
     if (text.empty()) {
         recording::writeAtomic(path, profile.dump(2) + "\n", false);
@@ -237,7 +246,10 @@ void RecordingUI::loadProfile() {
 }
 
 void RecordingUI::setStationValue(const char* section, const char* key, const json& value) {
+    // Read again: the listener may have edited the file meanwhile.
+    loadProfile();
     profile[section][key] = value;
+    if (stationUnreadable) { return; }
     if (stationBroken) {
         std::error_code error;
         fs::rename(root + "/station.json", root + "/station.json.invalid", error);
@@ -450,6 +462,7 @@ void RecordingUI::sample(const ReceptionState& state, double now) {
         }
     }
     rf = next;
+    memoryName = state.memoryName;
 
     if (radio->available() && radio->mode() == RADIO_IFACE_MODE_WFM && radio->rds()) {
         RadioRdsInfo info = radio->rdsInfo();
@@ -473,7 +486,11 @@ void RecordingUI::sample(const ReceptionState& state, double now) {
 
     // Both exactly zero: the spectrum has not been measured yet, so there is
     // nothing to report (a real bin is never exactly 0 dBFS with 0 dB SNR).
-    if (!active || (gui::waterfall.selectedVFOSNR == 0.0f && gui::waterfall.selectedVFOStrength == 0.0f)) { return; }
+    // Without new audio there is no new spectrum, only the last values again.
+    uint64_t captured = recorder.capturedFrames();
+    bool stale = captured == sampledCaptured;
+    sampledCaptured = captured;
+    if (!active || stale || (gui::waterfall.selectedVFOSNR == 0.0f && gui::waterfall.selectedVFOStrength == 0.0f)) { return; }
     lastSnr = gui::waterfall.selectedVFOSNR;
     lastLevel = gui::waterfall.selectedVFOStrength;
     level.add(lastLevel);
@@ -504,7 +521,6 @@ bool RecordingUI::startFile(const ReceptionState& state) {
     audioMissing = false;
     rds = nullptr;
     stationName.clear();
-    memoryName = state.memoryName;
     hardware.erase("dongle");
     sample(state, now);
     lastSample = lastContext = now;
@@ -531,7 +547,9 @@ bool RecordingUI::startFile(const ReceptionState& state) {
 std::string RecordingUI::start(const ReceptionState& state) {
     if (wanted) { return ""; }
     if (!state.playing) { return "START THE RECEIVER FIRST"; }
-    if (recorder.active()) { return "STILL SAVING THE LAST FILE"; }
+    if (recorder.active() || recorder.tailPending()) { return "STILL SAVING THE LAST FILE"; }
+    // A file that just closed is not the one about to start.
+    reported = recorder.status().finished;
     attach(state.stream);
     if (!tap) { return "NO AUDIO STREAM"; }
     rate = (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream));
@@ -579,7 +597,7 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
             recorder.configure(rate, options.prerollSeconds);
         }
     }
-    else if (!recorder.active()) {
+    else if (!recorder.active() && !recorder.tailPending()) {
         detach();
         recorder.release();
     }
@@ -587,7 +605,8 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
     recording::Status status = recorder.status();
     if (status.finished != reported) {
         reported = status.finished;
-        bool again = wanted && (restart || status.reason == "size_limit");
+        bool tail = recorder.tailPending();
+        bool again = tail || (wanted && (restart || status.reason == "size_limit"));
         restart = false;
         if (again && tap) { rate = (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream)); }
         if (again && tap && recorder.configure(rate, options.prerollSeconds)) {
@@ -596,6 +615,7 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
         }
         else { again = false; }
         if (!again) {
+            recorder.abandonSplit();
             wanted = false;
             if (!status.error.empty()) { message = "RECORDING FAILED: " + status.error; }
             else if (status.reason == "disk_full") { message = "DISK FULL - RECORDING SAVED"; }
@@ -611,6 +631,9 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
         lastFrequency = frequency;
         lastMode = mode;
         frequencyChangedAt = now;
+        // What was heard before belongs to another station.
+        rds = nullptr;
+        stationName.clear();
     }
     if (wasPlaying && !state.playing) {
         if (recorder.active()) {

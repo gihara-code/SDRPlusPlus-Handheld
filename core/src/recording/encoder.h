@@ -59,10 +59,14 @@ protected:
     virtual bool finish() = 0;
     // Releases library state; safe to call twice.
     virtual void release() {}
+    // After a failure: whatever can still be done to leave a readable file.
+    virtual void salvage() {}
 
     bool put(const void* data, size_t size);
     bool seek(uint64_t position);
     bool fail(const std::string& text);
+    // Lets salvage() write again; the first error message is kept.
+    void clearFailure() { failed = false; }
 
     FILE* file = nullptr;
     int rate = 0;
