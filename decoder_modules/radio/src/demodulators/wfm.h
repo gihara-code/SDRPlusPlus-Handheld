@@ -158,6 +158,7 @@ namespace demod {
             if (rdsDecode.PSNameComplete()) { info.name = rds::RDSDecoder::toUtf8(rdsDecode.getPSName()); }
             if (rdsDecode.radioTextValid()) { info.text = rds::RDSDecoder::toUtf8(rdsDecode.getRadioText()); }
             if (rdsDecode.programTypeValid()) { info.programType = (int)rdsDecode.getProgramType(); }
+            if (rdsDecode.countryCodeValid()) { info.pi = rdsDecode.getPI(); }
         }
 
         void setStereo(bool stereo) {

@@ -39,6 +39,8 @@ struct RadioRdsInfo {
     std::string text;
     // Programme type code (0-31), -1 if none.
     int programType = -1;
+    // Programme identification code, -1 if none.
+    int pi = -1;
 };
 
 enum {

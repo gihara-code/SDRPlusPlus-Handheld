@@ -200,6 +200,9 @@ namespace ImGui {
         bool mouseInWaterfall = false;
 
         float selectedVFOSNR = 0.0f;
+        // Strongest bin inside the selected filter, dB relative to full scale
+        // of the FFT (uncalibrated), updated with the SNR.
+        float selectedVFOStrength = 0.0f;
 
         bool centerFrequencyLocked = false;
 

@@ -299,6 +299,33 @@ private:
                 config.release(true);
             }
         }
+        else if (code == SOURCE_CONTROL_IFACE_GET_HARDWARE && out) {
+            SourceControlHardware* hardware = (SourceControlHardware*)out;
+            *hardware = SourceControlHardware();
+            hardware->rtlAgc = self->rtlAgc;
+            hardware->offsetTuning = self->offsetTuning;
+            if (self->running && self->hardwareCache.tuner.empty() && self->hardwareCache.product.empty()) {
+                static const char* TUNERS[] = { "", "Elonics E4000", "Fitipower FC0012", "Fitipower FC0013", "FCI FC2580",
+                    "Rafael Micro R820T", "Rafael Micro R828D" };
+                int tuner = (int)rtlsdr_get_tuner_type(self->openDev);
+                if (tuner > 0 && tuner < 7) { self->hardwareCache.tuner = TUNERS[tuner]; }
+                char manufacturer[256] = {};
+                char product[256] = {};
+                char serial[256] = {};
+                if (!rtlsdr_get_usb_strings(self->openDev, manufacturer, product, serial)) {
+                    self->hardwareCache.manufacturer = manufacturer;
+                    self->hardwareCache.product = product;
+                    self->hardwareCache.serial = serial;
+                }
+            }
+            if (self->running) {
+                // Read once per start: these are USB transfers.
+                hardware->tuner = self->hardwareCache.tuner;
+                hardware->manufacturer = self->hardwareCache.manufacturer;
+                hardware->product = self->hardwareCache.product;
+                hardware->serial = self->hardwareCache.serial;
+            }
+        }
         else if (code == SOURCE_CONTROL_IFACE_GET_SAMPLE_RATE && out) {
             *(double*)out = self->sampleRate;
         }
@@ -476,6 +503,7 @@ private:
 
         _this->workerThread = std::thread(&RTLSDRSourceModule::worker, _this);
 
+        _this->hardwareCache = SourceControlHardware();
         _this->running = true;
         flog::info("RTLSDRSourceModule '{0}': Start!", _this->name);
     }
@@ -705,6 +733,7 @@ private:
     bool rtlAgc = false;
     bool tunerAgc = false;
     bool offsetTuning = false;
+    SourceControlHardware hardwareCache;
 
     int directSamplingMode = 0;
 

@@ -121,6 +121,10 @@ namespace rds {
 
         bool countryCodeValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }
         uint8_t getCountryCode() { std::lock_guard<std::mutex> lck(groupMtx); return countryCode; }
+        uint16_t getPI() {
+            std::lock_guard<std::mutex> lck(groupMtx);
+            return (uint16_t)((countryCode << 12) | ((uint8_t)programCoverage << 8) | programRefNumber);
+        }
         bool programCoverageValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }
         uint8_t getProgramCoverage() { std::lock_guard<std::mutex> lck(groupMtx); return programCoverage; }
         bool programRefNumberValid() { std::lock_guard<std::mutex> lck(groupMtx); return anyGroupValid(); }

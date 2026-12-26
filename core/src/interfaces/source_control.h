@@ -1,5 +1,17 @@
 #pragma once
 
+#include <string>
+
+// Receiver hardware, as far as the source knows it; empty when unknown.
+struct SourceControlHardware {
+    std::string manufacturer;
+    std::string product;
+    std::string serial;
+    std::string tuner;
+    bool rtlAgc = false;
+    bool offsetTuning = false;
+};
+
 struct SourceControlGain {
     bool available = false;
     int index = 0;
@@ -30,4 +42,6 @@ enum {
     SOURCE_CONTROL_IFACE_GET_DEVICES,
     SOURCE_CONTROL_IFACE_GET_DEVICE,
     SOURCE_CONTROL_IFACE_SET_DEVICE,
+    // SourceControlHardware (out).
+    SOURCE_CONTROL_IFACE_GET_HARDWARE,
 };
