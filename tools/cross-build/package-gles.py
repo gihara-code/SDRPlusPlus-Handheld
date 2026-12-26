@@ -20,6 +20,13 @@ EXT = re.compile(r'^(ld-linux-aarch64|libc|libm|libdl|libpthread|librt|libresolv
   r'|^lib(GL|GLX|GLdispatch|OpenGL|EGL|GLESv1_CM|GLESv2|glapi|gbm|drm)\.so'
   r'|^lib(X11|X11-xcb|Xext|Xrandr|Xinerama|Xcursor|Xi|Xxf86vm|Xrender|Xfixes|Xau|Xdmcp|xcb.*|xshmfence)\.so|^libwayland-.*\.so|^libSDL2.*\.so')
 def sh(*a): return subprocess.check_output(a, text=True)
+def git_args():
+    # Um worktree criado no Windows aponta o .git para um caminho com letra de unidade, que o WSL nao resolve.
+    dot = SRC/'.git'
+    m = re.match(r'gitdir: ([A-Za-z]):/(.*)', dot.read_text().strip()) if dot.is_file() else None
+    if m and sys.platform != 'win32':
+        return ['git','-c','safe.directory=*','--git-dir=/mnt/%s/%s'%(m.group(1).lower(), m.group(2)),'--work-tree=%s'%SRC]
+    return ['git','-c','safe.directory=*','-C',str(SRC)]
 def needed(p): return re.findall(r'NEEDED.*\[(.+?)\]', sh('readelf','-d',str(p)))
 def find(so):
     if so=='libglfw.so.3': return Path('/opt/x55/glfw34-out/usr/lib/libglfw.so.3.4')
@@ -57,6 +64,13 @@ while queue:
         for c in cands:
             if c.exists() and base.replace('-1.0','') [:6] in str(c).replace('-1.0',''):
                 shutil.copy2(c, PORT/'licenses'/('LICENSE.'+base+'.txt')); break
+# Codecs de audio: o nome do pacote Debian nao segue o do .so; sem a licenca o pacote nao sai.
+for base,pkg in (('libmp3lame','libmp3lame0'),('libFLAC','libflac8'),('libogg','libogg0')):
+    if any(so.startswith(base+'.so') for so in seen):
+        shutil.copy2(SR/'usr/share/doc'/pkg/'copyright', PORT/'licenses'/('LICENSE.'+base+'.txt'))
+# O copyright do LAME so aponta para o texto da LGPL, que precisa acompanhar o binario.
+if any(so.startswith('libmp3lame.so') for so in seen):
+    shutil.copy2('/usr/share/common-licenses/LGPL-2', PORT/'licenses/LGPL-2.txt')
 shutil.copy2(BUILD/'work-licenses/LICENSE.librtlsdr.txt', PORT/'licenses/LICENSE.librtlsdr.txt') if (BUILD/'work-licenses').exists() else None
 for n,p in (('rtlsdr','/opt/x55/work/rtl-sdr/COPYING'),('rtaudio','/opt/x55/work/rtaudio/LICENSE'),('glfw','/opt/x55/work/glfw/LICENSE.md'),('volk','/opt/x55/work/volk/COPYING')):
     shutil.copy2(p, PORT/'licenses'/('LICENSE.lib'+n+'.txt'))
@@ -73,9 +87,9 @@ for o in elfs:
     assert d[:6]==b'\x7fELF\x02\x01' and int.from_bytes(d[18:20],'little')==183, o
     assert not re.search(r'NEEDED.*\[lib(OpenGL|GLX|GLdispatch)\.so', sh('readelf','-d',str(o))), o
     vers |= set(re.findall(r'Name: (GLIBC_[0-9.]+)', sh('readelf','--version-info',str(o))))
-info = {'port_version':'0.8-wayland-gles','device':DEV,'target_cpu':CPU,'launcher':'direct, native Wayland (GLFW 3.4, no XWayland, no Westonpack)','cross_build':'clang + Debian 10 arm64 sysroot (no Docker)','modules':sorted(MODS),
+info = {'port_version':'0.9-wayland-gles','device':DEV,'target_cpu':CPU,'launcher':'direct, native Wayland (GLFW 3.4, no XWayland, no Westonpack)','cross_build':'clang + Debian 10 arm64 sysroot (no Docker)','modules':sorted(MODS),
   'minimum_glibc_symbols':max(vers,key=lambda v:tuple(map(int,v[6:].split('.')))),'external_libraries':sorted(ext),'bundled_libraries':sorted(seen),
-  'source_commit':sh('git','-c','safe.directory=*','-C',str(SRC),'rev-parse','HEAD').strip(),'device_tested':False}
+  'source_commit':sh(*git_args(),'rev-parse','HEAD').strip(),'device_tested':False}
 (PORT/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
 for f in (PORT/'run-app.sh', PORT/'sdrpp.aarch64'): f.chmod(0o755)
 dist = OUT/'dist'; dist.mkdir()

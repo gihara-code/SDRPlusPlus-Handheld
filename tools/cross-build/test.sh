@@ -23,8 +23,12 @@ cxx audio-fifo $T/test_audio_fifo.cpp;                                          
 cxx dsp-reference $T/test_dsp_reference.cpp -lvolk;                             run dsp-reference
 cxx rds-text $T/test_rds_text.cpp $SRC/decoder_modules/radio/src/rds.cpp;       run rds-text
 cxx virtual-mouse $T/test_virtual_mouse.cpp $H/controller_input.cpp $H/virtual_mouse.cpp \
-  $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp $C/imgui/imgui.cpp $C/imgui/imgui_draw.cpp \
+  $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp $H/input_mapping.cpp $C/imgui/imgui.cpp $C/imgui/imgui_draw.cpp \
   $C/imgui/imgui_tables.cpp $C/imgui/imgui_widgets.cpp;                         run virtual-mouse
+cxx input-mapping $T/test_input_mapping.cpp $H/input_mapping.cpp;              run input-mapping
+cxx recording $T/test_recording.cpp $C/recording/recorder.cpp $C/recording/encoder.cpp \
+  $C/recording/metadata.cpp $C/utils/flog.cpp -DSDRPP_HAVE_MP3 -DSDRPP_HAVE_FLAC -lmp3lame -lFLAC -logg -lstdc++fs
+run recording
 cxx bands $T/test_bands.cpp $H/bands.cpp;                                       run bands
 cxx scanner $T/test_scanner.cpp $H/scanner_engine.cpp $H/bands.cpp;             run scanner
 cxx gamepad-mappings $T/test_gamepad_mappings.cpp $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp

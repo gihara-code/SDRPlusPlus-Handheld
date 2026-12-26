@@ -19,6 +19,7 @@ g++ -std=c++17 -O2 -pthread -I/src/core/src /src/ports/x55/test_rds_text.cpp \
 g++ -std=c++17 -O2 -pthread -I/src/core/src -I/src/core/src/imgui \
     /src/ports/x55/test_virtual_mouse.cpp \
     /src/core/src/gui/handheld/controller_input.cpp \
+    /src/core/src/gui/handheld/input_mapping.cpp \
     /src/core/src/gui/handheld/virtual_mouse.cpp \
     /src/core/src/gui/handheld/gamepad_mappings.cpp \
     /src/core/src/gui/handheld/evdev_gamepad.cpp \
