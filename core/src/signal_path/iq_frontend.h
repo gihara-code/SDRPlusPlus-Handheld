@@ -9,7 +9,7 @@
 #include "../dsp/sink/handler_sink.h"
 #include "../dsp/math/conjugate.h"
 #include <chrono>
-#include <fftw3.h>
+#include "fft_plan.h"
 
 class IQFrontEnd {
 public:
@@ -102,8 +102,7 @@ protected:
     // Processing data
     int _nzFFTSize;
     float* fftWindowBuf;
-    fftwf_complex *fftInBuf, *fftOutBuf;
-    fftwf_plan fftwPlan;
+    FFTPlan fft;
     float* fftDbOut;
 
     double effectiveSr;

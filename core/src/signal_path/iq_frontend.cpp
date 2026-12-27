@@ -9,9 +9,6 @@ IQFrontEnd::~IQFrontEnd() {
     if (!_init) { return; }
     stop();
     dsp::buffer::free(fftWindowBuf);
-    fftwf_destroy_plan(fftwPlan);
-    fftwf_free(fftInBuf);
-    fftwf_free(fftOutBuf);
 }
 
 void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool buffering, int decimRatio, bool dcBlocking, int fftSize, double fftRate, FFTWindow fftWindow, float* (*acquireFFTBuffer)(void* ctx), void (*releaseFFTBuffer)(void* ctx), void* fftCtx) {
@@ -63,12 +60,10 @@ void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool b
         for (int i = 0; i < _nzFFTSize; i++) { fftWindowBuf[i] = dsp::window::nuttall(i, _nzFFTSize); }
     }
 
-    fftInBuf = (fftwf_complex*)fftwf_malloc(_fftSize * sizeof(fftwf_complex));
-    fftOutBuf = (fftwf_complex*)fftwf_malloc(_fftSize * sizeof(fftwf_complex));
-    fftwPlan = fftwf_plan_dft_1d(_fftSize, fftInBuf, fftOutBuf, FFTW_FORWARD, FFTW_ESTIMATE);
+    if (!fft.resize(_fftSize)) { flog::error("Could not create the FFT plan"); }
 
     // Clear the rest of the FFT input buffer
-    dsp::buffer::clear(fftInBuf, _fftSize - _nzFFTSize, _nzFFTSize);
+    dsp::buffer::clear(fft.in, _fftSize - _nzFFTSize, _nzFFTSize);
 
     split.bindStream(&fftIn, true); // the spectrum never holds back reception
 
@@ -115,7 +110,9 @@ void IQFrontEnd::setDecimation(int ratio) {
     // Update the decimation ratio
     _decimRatio = ratio;
     if (_decimRatio > 1) { decim.setRatio(_decimRatio); }
-    setSampleRate(_sampleRate);
+    // The rest is reconfigured once, by core::setInputSampleRate() below, except
+    // in server mode where that call does not come back here.
+    if (core::args["server"].b()) { setSampleRate(_sampleRate); }
 
     // Restart the decimator if it was running
     decim.tempStart();
@@ -255,17 +252,17 @@ void IQFrontEnd::handler(dsp::complex_t* data, int count, void* ctx) {
     IQFrontEnd* _this = (IQFrontEnd*)ctx;
 
     // Apply window
-    volk_32fc_32f_multiply_32fc((lv_32fc_t*)_this->fftInBuf, (lv_32fc_t*)data, _this->fftWindowBuf, _this->_nzFFTSize);
+    volk_32fc_32f_multiply_32fc((lv_32fc_t*)_this->fft.in, (lv_32fc_t*)data, _this->fftWindowBuf, _this->_nzFFTSize);
 
     // Execute FFT
-    fftwf_execute(_this->fftwPlan);
+    fftwf_execute(_this->fft.plan);
 
     // Aquire buffer
     float* fftBuf = _this->_acquireFFTBuffer(_this->_fftCtx);
 
     // Convert the complex output of the FFT to dB amplitude
     if (fftBuf) {
-        volk_32fc_s32f_power_spectrum_32f(fftBuf, (lv_32fc_t*)_this->fftOutBuf, _this->_fftSize, _this->_fftSize);
+        volk_32fc_s32f_power_spectrum_32f(fftBuf, (lv_32fc_t*)_this->fft.out, _this->_fftSize, _this->_fftSize);
     }
 
     // Release buffer
@@ -276,6 +273,13 @@ void IQFrontEnd::updateFFTPath(bool updateWaterfall) {
     // Temp stop branch
     reshape.tempStop();
     fftSink.tempStop();
+
+    // Replan only when the size changed.
+    if (!fft.resize(_fftSize)) {
+        flog::error("Could not create an FFT plan of {0} points", _fftSize);
+        _fftSize = fft.size();
+        updateWaterfall = false;
+    }
 
     // Update reshaper settings
     int skip;
@@ -296,15 +300,8 @@ void IQFrontEnd::updateFFTPath(bool updateWaterfall) {
         for (int i = 0; i < _nzFFTSize; i++) { fftWindowBuf[i] = dsp::window::nuttall(i, _nzFFTSize) * ((i % 2) ? -1.0f : 1.0f); }
     }
 
-    // Update FFT plan
-    fftwf_free(fftInBuf);
-    fftwf_free(fftOutBuf);
-    fftInBuf = (fftwf_complex*)fftwf_malloc(_fftSize * sizeof(fftwf_complex));
-    fftOutBuf = (fftwf_complex*)fftwf_malloc(_fftSize * sizeof(fftwf_complex));
-    fftwPlan = fftwf_plan_dft_1d(_fftSize, fftInBuf, fftOutBuf, FFTW_FORWARD, FFTW_ESTIMATE);
-
     // Clear the rest of the FFT input buffer
-    dsp::buffer::clear(fftInBuf, _fftSize - _nzFFTSize, _nzFFTSize);
+    dsp::buffer::clear(fft.in, _fftSize - _nzFFTSize, _nzFFTSize);
 
     // Update waterfall (TODO: This is annoying, it makes this module non testable and will constantly clear the waterfall for any reason)
     if (updateWaterfall) { gui::waterfall.setRawFFTSize(_fftSize); }

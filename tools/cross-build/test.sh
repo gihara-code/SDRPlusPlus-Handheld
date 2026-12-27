@@ -26,6 +26,7 @@ cxx async-reader $T/test_async_reader.cpp;                                      
 cxx iq-buffer $T/test_iq_buffer.cpp -lvolk;                                run iq-buffer
 cxx resampler $T/test_resampler.cpp -fsanitize=shift,float-cast-overflow -fsanitize-trap=all -lvolk;  run resampler
 cxx splitter $T/test_splitter.cpp -lvolk;                                   run splitter
+cxx fft-plan $T/test_fft_plan.cpp -lfftw3f;                                run fft-plan
 cxx virtual-mouse $T/test_virtual_mouse.cpp $H/controller_input.cpp $H/virtual_mouse.cpp \
   $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp $H/input_mapping.cpp $C/imgui/imgui.cpp $C/imgui/imgui_draw.cpp \
   $C/imgui/imgui_tables.cpp $C/imgui/imgui_widgets.cpp;                         run virtual-mouse
