@@ -35,7 +35,8 @@ bool Recorder::configure(int sampleRate, int prerollSeconds) {
         preroll = prerollSeconds;
         historyStart = writeCount;
         carry = tail = false;
-        carryDropped = 0;
+        // Losses of the recording being continued still belong to its next file.
+        if (!pendingSession) { carryDropped = 0; }
     }
     if (pendingRate == sampleRate) {
         // The audio that arrived at this rate while the old file was closing.
@@ -149,6 +150,9 @@ void Recorder::push(const float* stereo, size_t frames, int blockRate) {
                 tailReason = "format_change";
             }
         }
+        // Stopped while waiting: what arrives now is not part of the recording,
+        // and a further change must not replace what still has to be saved.
+        if (pendingTail && blockRate != pendingRate) { return; }
         if (blockRate != pendingRate) {
             // Changed again before the last rate could be used: that audio is lost.
             carryDropped += pending.size() / 2;
@@ -313,8 +317,9 @@ void Recorder::shutdown(const std::string& reason) {
             next = request;
         }
         ++next.part;
-        int wanted = nextSampleRate();
-        if (wanted != sampleRate() && !configure(wanted, prerollSeconds())) { break; }
+        // Always: audio held for the next file only reaches the buffer here,
+        // even when its rate is the current one again.
+        if (!configure(nextSampleRate(), prerollSeconds())) { break; }
         if (!start(next)) { break; }
         wait();
         std::lock_guard<std::mutex> lock(mutex);

@@ -366,6 +366,32 @@ static void rateChange(const fs::path& base, Format format, int from, int to, bo
     fs::remove_all(directory);
 }
 
+// REC-01 edge cases: there and back before the next file opens (with the loss
+// counted), and another change after a stop that is still waiting.
+static void rateBounce(const fs::path& base) {
+    for (bool stopFirst : { false, true }) {
+        fs::path directory = base / "bounce";
+        fs::remove_all(directory);
+        Recorder recorder;
+        assert(recorder.configure(48000, 0));
+        StartRequest r = request(directory, Format::WAV, 2);
+        r.sessionId = makeUuid();
+        assert(recorder.start(r));
+        std::vector<float> audio(960 * 2, 0.25f);
+        recorder.push(audio.data(), 960, 48000);
+        recorder.push(audio.data(), 960, 44100);
+        if (stopFirst) { recorder.stop("user"); }
+        recorder.push(audio.data(), 960, stopFirst ? 32000 : 48000);
+        recorder.shutdown(); // must return
+        assert(!recorder.active() && !recorder.tailPending() && recorder.status().error.empty());
+        Parts parts = readParts(directory);
+        assert(parts.count == 2 && parts.left.size() == 2 * 960);
+        assert(parts.rates[0] == 48000 && parts.rates[1] == (stopFirst ? 44100 : 48000));
+        assert(recorder.status().droppedFrames == (stopFirst ? 0u : 960u));
+        fs::remove_all(directory);
+    }
+}
+
 int main(int argc, char** argv) {
     fs::path directory = argc > 1 ? fs::path(argv[1]) : fs::path("recording-test");
     fs::remove_all(directory);
@@ -676,6 +702,7 @@ int main(int argc, char** argv) {
     }
 
     shutdownTail(directory);
+    rateBounce(directory);
 
     for (Format format : { Format::WAV, Format::FLAC }) {
         for (bool stopWhileWaiting : { false, true }) {
