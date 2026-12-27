@@ -1,0 +1,88 @@
+// RTL-01: stop of the RTL-SDR reader against a simulated driver that behaves
+// like librtlsdr 2.0.3 (cancel before the read is running returns -2 and is
+// lost). Barriers hold the worker at each point while stop() is called.
+#undef NDEBUG
+#include <cassert>
+#include <cstdio>
+#include <functional>
+#include <future>
+
+#include "../../source_modules/rtl_sdr_source/src/async_reader.h"
+
+using namespace std::chrono_literals;
+
+struct Driver {
+    std::atomic<int> status{ 0 }; // 0 inactive, 1 running, 2 canceling
+    std::atomic<int> closed{ 0 }, lost{ 0 };
+    int cancel() {
+        int running = 1;
+        if (status.compare_exchange_strong(running, 2)) { return 0; }
+        ++lost;
+        return -2;
+    }
+};
+
+enum Point { BEFORE_RESET, BEFORE_RUNNING, READING, AFTER_READ };
+
+static void run(Point point, bool callbacks) {
+    Driver driver;
+    std::promise<void> reached, release;
+    std::shared_future<void> released = release.get_future().share();
+    std::atomic<bool> unblocked{ false };
+    std::atomic<bool> ended{ false };
+    auto hold = [&](Point here) {
+        if (here != point) { return; }
+        reached.set_value();
+        if (here == READING) { return; }
+        released.wait();
+    };
+    AsyncReader reader;
+    reader.start(
+        [&]() { hold(BEFORE_RESET); },
+        [&]() {
+            hold(BEFORE_RUNNING);
+            driver.status = 1;
+            hold(READING);
+            while (driver.status == 1) {
+                // A callback stuck on the consumer until the stream is stopped.
+                if (callbacks) { while (!unblocked && driver.status == 1) { std::this_thread::sleep_for(1ms); } }
+                std::this_thread::sleep_for(1ms);
+            }
+            driver.status = 0;
+            hold(AFTER_READ);
+            ended = true;
+        });
+    // AFTER_READ: something else ends the read first (device error).
+    if (point == AFTER_READ) {
+        while (driver.cancel() != 0) { std::this_thread::sleep_for(1ms); }
+    }
+    assert(reached.get_future().wait_for(1s) == std::future_status::ready);
+
+    auto before = std::chrono::steady_clock::now();
+    std::promise<void> stopping;
+    std::thread stopper([&]() {
+        reader.stop([&]() { unblocked = true; stopping.set_value(); }, [&]() { driver.cancel(); });
+        ++driver.closed; // the module closes the handle here, after the join
+    });
+    stopping.get_future().wait();
+    std::this_thread::sleep_for(20ms); // cancels attempted while held
+    release.set_value();
+    stopper.join();
+    auto took = std::chrono::steady_clock::now() - before;
+    assert(took < 1s);
+    assert(driver.closed == 1);
+    assert(driver.status == 0);
+    // Stopped before reading: the read is skipped or cancelled, never left running.
+    if (point == READING || point == AFTER_READ) { assert(ended); }
+    reader.stop([]() {}, []() { assert(false); }); // second stop does nothing
+}
+
+int main() {
+    for (int i = 0; i < 20; ++i) {
+        for (Point point : { BEFORE_RESET, BEFORE_RUNNING, READING, AFTER_READ }) {
+            for (bool callbacks : { true, false }) { run(point, callbacks); }
+        }
+    }
+    std::printf("async-reader: ok (160 cases)\n");
+    return 0;
+}

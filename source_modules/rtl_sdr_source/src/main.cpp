@@ -8,6 +8,7 @@
 #include <utils/thread_name.h>
 #include <gui/smgui.h>
 #include <rtl-sdr.h>
+#include "async_reader.h"
 #include <interfaces/source_control.h>
 
 #ifdef __ANDROID__
@@ -501,7 +502,15 @@ private:
 
         _this->asyncCount = (int)roundf(_this->sampleRate / (200 * 512)) * 512;
 
-        _this->workerThread = std::thread(&RTLSDRSourceModule::worker, _this);
+        rtlsdr_dev_t* dev = _this->openDev;
+        int asyncCount = _this->asyncCount;
+        _this->reader.start(
+            [dev]() {
+                // Sample conversion (asyncHandler) and libusb events run on this thread
+                utils::setThreadName("rtlsdr-usb");
+                rtlsdr_reset_buffer(dev);
+            },
+            [_this, dev, asyncCount]() { rtlsdr_read_async(dev, asyncHandler, _this, 0, asyncCount); });
 
         _this->hardwareCache = SourceControlHardware();
         _this->running = true;
@@ -512,9 +521,9 @@ private:
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
         if (!_this->running) { return; }
         _this->running = false;
-        _this->stream.stopWriter();
-        rtlsdr_cancel_async(_this->openDev);
-        if (_this->workerThread.joinable()) { _this->workerThread.join(); }
+        _this->reader.stop(
+            [_this]() { _this->stream.stopWriter(); },
+            [_this]() { rtlsdr_cancel_async(_this->openDev); });
         _this->stream.clearWriteStop();
         rtlsdr_close(_this->openDev);
         flog::info("RTLSDRSourceModule '{0}': Stop!", _this->name);
@@ -683,13 +692,6 @@ private:
         }
     }
 
-    void worker() {
-        // A conversao das amostras (asyncHandler) e os eventos da libusb rodam nesta thread
-        utils::setThreadName("rtlsdr-usb");
-        rtlsdr_reset_buffer(openDev);
-        rtlsdr_read_async(openDev, asyncHandler, this, 0, asyncCount);
-    }
-
     static void asyncHandler(unsigned char* buf, uint32_t len, void* ctx) {
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
         int sampCount = len / 2;
@@ -716,7 +718,7 @@ private:
     int devId = 0;
     int srId = 0;
     int devCount = 0;
-    std::thread workerThread;
+    AsyncReader reader;
     bool serverMode = false;
 
 #ifdef __ANDROID__
