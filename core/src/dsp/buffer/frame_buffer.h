@@ -108,7 +108,11 @@ namespace dsp::buffer {
         void doStop() {
             _in->stopReader();
             out.stopWriter();
-            stopWorker = true;
+            {
+                // Same mutex as the wait predicate: no race, no lost wake-up.
+                std::lock_guard<std::mutex> lck(bufMtx);
+                stopWorker = true;
+            }
             cnd.notify_all();
 
             if (base_type::workerThread.joinable()) { base_type::workerThread.join(); }
