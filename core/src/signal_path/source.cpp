@@ -84,6 +84,11 @@ void SourceManager::stop() {
     selectedHandler->stopHandler(selectedHandler->ctx);
 }
 
+const char* SourceManager::error() {
+    if (selectedHandler == NULL || !selectedHandler->errorHandler) { return nullptr; }
+    return selectedHandler->errorHandler(selectedHandler->ctx);
+}
+
 void SourceManager::tune(double freq) {
     if (selectedHandler == NULL) {
         return;

@@ -20,9 +20,13 @@ public:
     void start(Prepare prepare, Read read) {
         stopRequested = false;
         done = false;
+        endedAlone = false;
         thread = std::thread([this, prepare, read]() {
             prepare();
-            if (!stopRequested) { read(); }
+            if (!stopRequested) {
+                read();
+                if (!stopRequested) { endedAlone = true; }
+            }
             {
                 std::lock_guard<std::mutex> lock(mutex);
                 done = true;
@@ -30,6 +34,9 @@ public:
             finished.notify_all();
         });
     }
+
+    // The read returned without stop() asking: the device failed or went away.
+    bool ended() const { return endedAlone; }
 
     // unblock() releases a callback stuck on the consumer, cancel() asks the
     // read to return. Returns once the thread has ended.
@@ -52,6 +59,7 @@ public:
 private:
     std::thread thread;
     std::atomic<bool> stopRequested{ false };
+    std::atomic<bool> endedAlone{ false };
     std::mutex mutex;
     std::condition_variable finished;
     bool done = false;

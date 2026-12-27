@@ -277,6 +277,9 @@ void HandheldUI::processInput() {
         showToast("NO NATIVE GAMEPAD - SEE README (FALLBACK CONTROLS)");
     }
 
+    std::string sourceError = gui::mainWindow.takeSourceError();
+    if (!sourceError.empty()) { showToast(sourceError); }
+
     if (screen != Screen::ControllerTest) { handleAudioButtons(); }
     applyPendingSampleRate();
     logDisplayAndLoad();

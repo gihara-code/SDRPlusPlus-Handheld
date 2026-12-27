@@ -8,6 +8,7 @@
 #include <future>
 
 #include "../../source_modules/rtl_sdr_source/src/async_reader.h"
+#include "../../source_modules/rtl_sdr_source/src/gain.h"
 
 using namespace std::chrono_literals;
 
@@ -77,7 +78,38 @@ static void run(Point point, bool callbacks) {
     reader.stop([]() {}, []() { assert(false); }); // second stop does nothing
 }
 
+// RTL-02: a read that returns without being asked to is reported; a stop is not.
+static void spontaneousEnd() {
+    for (bool alone : { true, false }) {
+        AsyncReader reader;
+        std::atomic<bool> cancel{ false };
+        assert(!reader.ended());
+        reader.start([]() {}, [&]() {
+            while (!alone && !cancel) { std::this_thread::sleep_for(1ms); }
+        });
+        if (alone) {
+            for (int i = 0; !reader.ended(); ++i) {
+                assert(i < 1000);
+                std::this_thread::sleep_for(1ms);
+            }
+        }
+        else { assert(!reader.ended()); }
+        reader.stop([]() {}, [&]() { cancel = true; });
+        assert(reader.ended() == alone);
+    }
+}
+
+// RTL-03: the same saved index on two tuners, and on none.
+static void gainIndex() {
+    assert(clampGainIndex(20, 29) == 20); // R828D
+    assert(clampGainIndex(20, 5) == 4);   // FC0013
+    assert(clampGainIndex(-1, 29) == 0);
+    assert(clampGainIndex(20, 0) == 0);
+}
+
 int main() {
+    spontaneousEnd();
+    gainIndex();
     for (int i = 0; i < 20; ++i) {
         for (Point point : { BEFORE_RESET, BEFORE_RUNNING, READING, AFTER_READ }) {
             for (bool callbacks : { true, false }) { run(point, callbacks); }

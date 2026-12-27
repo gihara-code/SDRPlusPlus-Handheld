@@ -9,6 +9,7 @@
 #include <gui/smgui.h>
 #include <rtl-sdr.h>
 #include "async_reader.h"
+#include "gain.h"
 #include <interfaces/source_control.h>
 
 #ifdef __ANDROID__
@@ -73,6 +74,7 @@ public:
         handler.startHandler = start;
         handler.stopHandler = stop;
         handler.tuneHandler = tune;
+        handler.errorHandler = sourceError;
         handler.stream = &stream;
 
         strcpy(dbTxt, "--");
@@ -188,11 +190,7 @@ public:
             return;
         }
 
-        gainList.clear();
-        int gains[256];
-        int n = rtlsdr_get_tuner_gains(openDev, gains);
-        gainList = std::vector<int>(gains, gains + n);
-        std::sort(gainList.begin(), gainList.end());
+        readGains();
 
         bool created = false;
         config.acquire();
@@ -212,8 +210,6 @@ public:
             config.conf["devices"][selectedDevName]["tunerAgc"] = tunerAgc;
             config.conf["devices"][selectedDevName]["gain"] = gainId;
         }
-        if (gainId >= gainList.size()) { gainId = gainList.size() - 1; }
-        updateGainTxt();
 
         // Load config
         if (config.conf["devices"][selectedDevName].contains("sampleRate")) {
@@ -253,8 +249,10 @@ public:
 
         if (config.conf["devices"][selectedDevName].contains("gain")) {
             gainId = config.conf["devices"][selectedDevName]["gain"];
-            updateGainTxt();
         }
+        // Only now: the saved value may come from another tuner.
+        gainId = clampGainIndex(gainId, gainList.size());
+        updateGainTxt();
 
         config.release(created);
 
@@ -465,33 +463,42 @@ private:
     static void start(void* ctx) {
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
         if (_this->running) { return; }
-        if (_this->selectedDevName == "") {
-            flog::error("No device selected");
-            return;
-        }
-
-#ifndef __ANDROID__
-        int oret = rtlsdr_open(&_this->openDev, _this->devId);
-#else
-        int oret = rtlsdr_open_sys_dev(&_this->openDev, _this->devFd);
-#endif
-
-        if (oret < 0) {
-            flog::error("Could not open RTL-SDR");
-            return;
+        _this->lastError.clear();
+        if (!_this->openSelected()) {
+            // Plugged in or plugged back since the last look?
+            _this->refresh();
+            config.acquire();
+            std::string wanted = config.conf["device"];
+            config.release();
+            _this->selectByName(wanted);
+            core::setInputSampleRate(_this->sampleRate);
+            if (!_this->openSelected()) {
+                _this->lastError = _this->devCount ? "RTL-SDR IS BUSY OR CANNOT BE OPENED" : "NO RTL-SDR FOUND";
+                flog::error("Could not start RTL-SDR: {0}", _this->lastError);
+                return;
+            }
         }
 
         flog::info("RTL-SDR Sample Rate: {0}", _this->sampleRate);
 
-        rtlsdr_set_sample_rate(_this->openDev, _this->sampleRate);
+        // The gain table of the dongle that was actually opened.
+        _this->readGains();
+        _this->gainId = clampGainIndex(_this->gainId, _this->gainList.size());
+        _this->updateGainTxt();
+
+        if (rtlsdr_set_sample_rate(_this->openDev, _this->sampleRate) < 0) {
+            _this->lastError = "RTL-SDR REFUSED THE SAMPLE RATE";
+            flog::error("Could not start RTL-SDR: {0}", _this->lastError);
+            rtlsdr_close(_this->openDev);
+            return;
+        }
         rtlsdr_set_center_freq(_this->openDev, _this->freq);
         rtlsdr_set_freq_correction(_this->openDev, _this->ppm);
         rtlsdr_set_tuner_bandwidth(_this->openDev, 0);
         rtlsdr_set_direct_sampling(_this->openDev, _this->directSamplingMode);
         rtlsdr_set_bias_tee(_this->openDev, _this->biasT);
         rtlsdr_set_agc_mode(_this->openDev, _this->rtlAgc);
-        rtlsdr_set_tuner_gain(_this->openDev, _this->gainList[_this->gainId]);
-        if (_this->tunerAgc) {
+        if (_this->tunerAgc || _this->gainList.empty()) {
             rtlsdr_set_tuner_gain_mode(_this->openDev, 0);
         }
         else {
@@ -508,13 +515,40 @@ private:
             [dev]() {
                 // Sample conversion (asyncHandler) and libusb events run on this thread
                 utils::setThreadName("rtlsdr-usb");
-                rtlsdr_reset_buffer(dev);
+                if (rtlsdr_reset_buffer(dev) < 0) { flog::error("RTL-SDR: could not reset the buffer"); }
             },
-            [_this, dev, asyncCount]() { rtlsdr_read_async(dev, asyncHandler, _this, 0, asyncCount); });
+            [_this, dev, asyncCount]() {
+                int result = rtlsdr_read_async(dev, asyncHandler, _this, 0, asyncCount);
+                if (result) { flog::warn("RTL-SDR: the read ended with code {0}", result); }
+            });
 
         _this->hardwareCache = SourceControlHardware();
         _this->running = true;
         flog::info("RTLSDRSourceModule '{0}': Start!", _this->name);
+    }
+
+    // nullptr while all is well: why the last start failed, or that the
+    // running read ended by itself.
+    static const char* sourceError(void* ctx) {
+        RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
+        if (_this->running) { return _this->reader.ended() ? "RTL-SDR DISCONNECTED" : nullptr; }
+        return _this->lastError.empty() ? nullptr : _this->lastError.c_str();
+    }
+
+    bool openSelected() {
+        if (selectedDevName == "") { return false; }
+#ifndef __ANDROID__
+        return rtlsdr_open(&openDev, devId) >= 0;
+#else
+        return rtlsdr_open_sys_dev(&openDev, devFd) >= 0;
+#endif
+    }
+
+    void readGains() {
+        int gains[256];
+        int n = rtlsdr_get_tuner_gains(openDev, gains);
+        gainList = std::vector<int>(gains, gains + std::max(n, 0));
+        std::sort(gainList.begin(), gainList.end());
     }
 
     static void stop(void* ctx) {
@@ -703,6 +737,10 @@ private:
     }
 
     void updateGainTxt() {
+        if (gainList.empty()) {
+            strcpy(dbTxt, "--");
+            return;
+        }
         sprintf(dbTxt, "%.1f dB", (float)gainList[gainId] / 10.0f);
     }
 
@@ -731,6 +769,7 @@ private:
 
     int gainId = 0;
     std::vector<int> gainList;
+    std::string lastError;
 
     bool rtlAgc = false;
     bool tunerAgc = false;

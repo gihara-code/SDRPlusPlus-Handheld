@@ -27,6 +27,12 @@ public:
 
     void setPlayState(bool _playing);
     bool isPlaying();
+    // Why reception did not start or just stopped, once; "" if nothing to say.
+    std::string takeSourceError() {
+        std::string error;
+        error.swap(sourceError);
+        return error;
+    }
     double getTunedFrequency() const;
     std::string getSelectedVFO() const;
     void tuneTo(double frequency);
@@ -58,6 +64,7 @@ private:
     float fftMax = 0.0;
     float bw = 8000000;
     bool playing = false;
+    std::string sourceError;
     bool showCredits = false;
     std::string audioStreamName = "";
     std::string sourceName = "";

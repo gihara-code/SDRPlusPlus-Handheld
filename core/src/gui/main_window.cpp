@@ -327,6 +327,14 @@ void MainWindow::draw() {
         setPlayState(true);
     }
 
+    // The source may have ended by itself (dongle pulled out).
+    if (playing) {
+        if (const char* why = sigpath::sourceManager.error()) {
+            sourceError = why;
+            setPlayState(false);
+        }
+    }
+
     // Gamepad input and the Start long-press are handled in both frontends.
     gui::handheldUI.processInput();
 
@@ -696,6 +704,11 @@ void MainWindow::setPlayState(bool _playing) {
     if (_playing) {
         sigpath::iqFrontEnd.flushInputBuffer();
         sigpath::sourceManager.start();
+        if (const char* why = sigpath::sourceManager.error()) {
+            sourceError = why;
+            sigpath::sourceManager.stop();
+            return;
+        }
         sigpath::sourceManager.tune(gui::waterfall.getCenterFrequency());
         playing = true;
         onPlayStateChange.emit(true);

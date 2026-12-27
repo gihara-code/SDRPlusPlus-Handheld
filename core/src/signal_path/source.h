@@ -19,6 +19,9 @@ public:
         void (*stopHandler)(void* ctx);
         void (*tuneHandler)(double freq, void* ctx);
         void* ctx;
+        // Optional: why the source is not delivering (a failed start, or a read
+        // that ended by itself); nullptr when all is well.
+        const char* (*errorHandler)(void* ctx) = nullptr;
     };
 
     enum TuningMode {
@@ -32,6 +35,8 @@ public:
     void showSelectedMenu();
     void start();
     void stop();
+    // The selected source's complaint, nullptr if none (or it does not report).
+    const char* error();
     void tune(double freq);
     void setTuningOffset(double offset);
     void setTuningMode(TuningMode mode);
