@@ -110,3 +110,11 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - RTL-01/DSP-04: 101 Start e 100 Stop pelo menu (script de botões), sem travar, sem "IQ buffer overflow", sem processo residual. Latência não medida (log em segundos).
 - REC-02: pré-gravação de 30 s, partes de 1 MB, saída 0,8 s depois de gravar: 6 partes, 30,73 s, 0 descartes. Divisão com Stop comum: 11 partes, 59,99 s.
 - Não testado: REC-01 (a saída do aparelho só oferece uma taxa), saturação forçada da fila IQ, retirada do dongle, botões físicos, outros aparelhos.
+
+## 2026-12-27: Lote 2 da auditoria no RG35XX H (branch audit-lote2, c858b7b)
+
+- WFM, 182 s, mesma configuração e mesmo dongle (FC0013): 30 fps, CPU 90,7% (master 91,0%), 0 falhas de áudio, RSS 339 MB (master 344), 52,1 °C. Comparar só com `lote1-wfm-fc0013`: a RSS muda com a configuração e o `lote1-wfm` de 307 MB não se repetiu.
+- DSP-06: o scanner decide só em linhas de espectro sem suavização capturadas após a ressintonia (3 linhas, ~0,3 s a 10 FFT/s por janela). Seek por script ressintonizou no aparelho.
+- RTL-02: 21 Start e 20 Stop pelo menu, sem erro, sem travar, sem processo residual.
+- DSP-05: a FFT passou a descartar blocos quando ocupada em vez de segurar a recepção (`getDroppedFFTBlocks`).
+- Não testado no aparelho: dongle ausente, ocupado ou retirado; ajuste de ganho entre dois tuners; RadioText com emissoras no mesmo canal; modo RAW; Sweep e Scan; outros aparelhos; áudio de ouvido.

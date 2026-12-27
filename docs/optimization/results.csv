@@ -42,3 +42,5 @@ date,device,label,commit,conf_hash,duration_s,startup_s,fps,cpu_pct,system_pct,u
 2026-12-26,rg35xxh,v09-rdsfix,r36s-0.7-36-g477cece-dirty,padrao,91.13,1.9,30,94.9,30.3,0.0,343,51.2,yes,"modo=wfm BENCH_CONFIG_SED=1s/{/{""handheldRecording"":{""format"":""mp3""},/ SDRPP_HANDHELD_SCRIPT=10:select+y;80:select+y"
 2026-12-26,rg35xxh,v09-reviewfix,r36s-0.7-43-g6ee7e4e,padrao,91.12,1.9,30,91.2,30.0,0.0,346,51.3,yes,"modo=wfm BENCH_CONFIG_SED=1s/{/{""handheldRecording"":{""format"":""wav"",""channels"":2},/ SDRPP_REC_MAX_FILE_MB=2 SDRPP_HANDHELD_SCRIPT=10:select+y;16:right;30:select+y;31:select+y;45:select+y"
 2026-12-27,rg35xxh,lote1-wfm,r36s-0.7-51-g708ee9a,b51f0d16,182.17,2.4,30,90.6,29.0,0.0,307,51.3,yes,modo=wfm
+2026-12-27,rg35xxh,lote2-wfm-conf,r36s-0.7-60-gc858b7b-dirty,b51f0d16,182.17,2.1,30,90.7,28.4,0.0,339,52.1,yes,modo=wfm
+2026-12-27,rg35xxh,lote1-wfm-fc0013,r36s-0.7-52-g5e306f4,b51f0d16,182.16,1.9,30,91.0,28.2,0.0,344,52.5,yes,modo=wfm
