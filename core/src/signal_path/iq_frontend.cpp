@@ -11,7 +11,7 @@ IQFrontEnd::~IQFrontEnd() {
     dsp::buffer::free(fftWindowBuf);
 }
 
-void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool buffering, int decimRatio, bool dcBlocking, int fftSize, double fftRate, FFTWindow fftWindow, float* (*acquireFFTBuffer)(void* ctx), void (*releaseFFTBuffer)(void* ctx), void* fftCtx) {
+void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool buffering, int decimRatio, bool dcBlocking, int fftSize, double fftRate, FFTWindow fftWindow, float* (*acquireFFTBuffer)(void* ctx), void (*releaseFFTBuffer)(void* ctx, int tuning, double sampleRate), void* fftCtx) {
     _sampleRate = sampleRate;
     _decimRatio = decimRatio;
     _fftSize = fftSize;
@@ -45,8 +45,9 @@ void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool b
 
     // TODO: Do something to avoid basically repeating this code twice
     int skip;
-    genReshapeParams(effectiveSr, _fftSize, _fftRate, skip, _nzFFTSize);
-    reshape.init(&fftIn, fftSize, skip);
+    fftSampleRate = effectiveSr;
+    genReshapeParams(fftSampleRate, _fftSize, _fftRate, skip, _nzFFTSize);
+    reshape.init(&fftIn, _nzFFTSize, skip);
     fftSink.init(&reshape.out, handler, this);
 
     fftWindowBuf = dsp::buffer::alloc<float>(_nzFFTSize);
@@ -186,8 +187,7 @@ void IQFrontEnd::removeVFO(std::string name) {
 }
 
 void IQFrontEnd::setFFTSize(int size) {
-    _fftSize = size;
-    updateFFTPath(true);
+    if (size > 0) { updateFFTPath(size); }
 }
 
 void IQFrontEnd::setFFTRate(double rate) {
@@ -250,6 +250,8 @@ double IQFrontEnd::getEffectiveSamplerate() {
 
 void IQFrontEnd::handler(dsp::complex_t* data, int count, void* ctx) {
     IQFrontEnd* _this = (IQFrontEnd*)ctx;
+    if (count != _this->_nzFFTSize) { return; }
+    int tuning = _this->reshape.out.readFormat;
 
     // Apply window
     volk_32fc_32f_multiply_32fc((lv_32fc_t*)_this->fft.in, (lv_32fc_t*)data, _this->fftWindowBuf, _this->_nzFFTSize);
@@ -266,26 +268,26 @@ void IQFrontEnd::handler(dsp::complex_t* data, int count, void* ctx) {
     }
 
     // Release buffer
-    _this->_releaseFFTBuffer(_this->_fftCtx);
+    _this->_releaseFFTBuffer(_this->_fftCtx, tuning, _this->fftSampleRate);
 }
 
-void IQFrontEnd::updateFFTPath(bool updateWaterfall) {
+void IQFrontEnd::updateFFTPath(int requestedSize) {
     // Temp stop branch
     reshape.tempStop();
     fftSink.tempStop();
+    reshape.out.flush();
 
     // Replan only when the size changed.
-    if (!fft.resize(_fftSize)) {
-        flog::error("Could not create an FFT plan of {0} points", _fftSize);
-        _fftSize = fft.size();
-        updateWaterfall = false;
-    }
+    int nextSize = requestedSize > 0 ? requestedSize : _fftSize;
+    int previousSize = _fftSize;
+    if (fft.resize(nextSize)) { _fftSize = nextSize; }
+    else { flog::error("Could not create an FFT plan of {0} points", nextSize); }
 
     // Update reshaper settings
     int skip;
-    genReshapeParams(effectiveSr, _fftSize, _fftRate, skip, _nzFFTSize);
-    reshape.setKeep(_nzFFTSize);
-    reshape.setSkip(skip);
+    fftSampleRate = effectiveSr;
+    genReshapeParams(fftSampleRate, _fftSize, _fftRate, skip, _nzFFTSize);
+    reshape.configure(_nzFFTSize, skip);
 
     // Update window
     dsp::buffer::free(fftWindowBuf);
@@ -304,7 +306,7 @@ void IQFrontEnd::updateFFTPath(bool updateWaterfall) {
     dsp::buffer::clear(fft.in, _fftSize - _nzFFTSize, _nzFFTSize);
 
     // Update waterfall (TODO: This is annoying, it makes this module non testable and will constantly clear the waterfall for any reason)
-    if (updateWaterfall) { gui::waterfall.setRawFFTSize(_fftSize); }
+    if (_fftSize != previousSize) { gui::waterfall.setRawFFTSize(_fftSize); }
 
     // Restart branch
     reshape.tempStart();

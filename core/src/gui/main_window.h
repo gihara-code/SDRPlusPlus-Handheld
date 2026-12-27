@@ -20,7 +20,7 @@ public:
     void setFirstMenuRender();
 
     static float* acquireFFTBuffer(void* ctx);
-    static void releaseFFTBuffer(void* ctx);
+    static void releaseFFTBuffer(void* ctx, int tuning, double sampleRate);
 
     // TODO: Replace with it's own class
     void setVFO(double freq);

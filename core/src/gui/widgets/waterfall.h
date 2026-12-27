@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <mutex>
+#include <dsp/spectrum_frame.h>
 #include <gui/widgets/bandplan.h>
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
@@ -88,7 +89,7 @@ namespace ImGui {
 
         void draw();
         float* getFFTBuffer();
-        void pushFFT();
+        void pushFFT(int tuning, double sampleRate);
 
         inline void doZoom(int offset, int width, int outWidth, float* data, float* out) {
             // NOTE: REMOVE THAT SHIT, IT'S JUST A HACKY FIX
@@ -176,7 +177,7 @@ namespace ImGui {
         void setSNRSmoothingSpeed(float speed);
 
         float* acquireLatestFFT(int& width);
-        bool copyScanBins(double lowHz, double highHz, std::vector<float>& bins,
+        bool copyScanBins(int tuning, double centerHz, double lowHz, double highHz, std::vector<float>& bins,
             double& startHz, double& spanHz, uint64_t& serial);
         // The newest line before display smoothing, and how many lines have
         // been produced. Release with releaseLatestFFT().
@@ -331,7 +332,7 @@ namespace ImGui {
         float* rawFFTs = NULL;
         float* latestFFT = NULL;
         float* latestFFTHold = NULL;
-        uint64_t scanSerial = 0;
+        dsp::SpectrumFrame scanFrame;
         float* smoothingBuf = NULL;
         int currentFFTLine = 0;
         int fftLines = 0;

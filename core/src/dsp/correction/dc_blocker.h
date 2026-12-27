@@ -63,6 +63,11 @@ namespace dsp::correction {
             int count = base_type::_in->read();
             if (count < 0) { return -1; }
 
+            int format = base_type::_in->readFormat;
+            if constexpr (std::is_same_v<T, complex_t>) {
+                if (base_type::out.writeFormat != format) { offset = { 0.0f, 0.0f }; }
+            }
+            base_type::out.writeFormat = format;
             process(count, base_type::_in->readBuf, base_type::out.writeBuf);
 
             base_type::_in->flush();

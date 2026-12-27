@@ -5,6 +5,7 @@
 #include <cmath>
 #include <core.h>
 #include <gui/gui.h>
+#include <signal_path/signal_path.h>
 
 namespace {
 
@@ -102,12 +103,15 @@ void HandheldUI::startScanAdjustment(long long frequency) {
         showToast("START THE RECEIVER FIRST");
         return;
     }
+    if (!sigpath::sourceManager.hasCaptureTuning()) {
+        showToast("THIS SOURCE DOES NOT REPORT SCAN TUNING");
+        return;
+    }
     stopScanner(false);
     if (scanListening != frequency || std::llround(gui::mainWindow.getTunedFrequency()) != frequency) { listenToScanResult(frequency); }
     if (scanListening != frequency || std::llround(gui::mainWindow.getTunedFrequency()) != frequency) { return; }
     scanOriginal = { radio.bandwidth(), radio.stereo() };
     scanSuggested = scanOriginal;
-    scanAdjustGate = {};
     scanAdjustAfter = ImGui::GetTime() + scannerSettleMs / 1000.0;
     scanAdjustDeadline = scanAdjustAfter + 2.0;
     scanAdjustFrames = 0;
@@ -130,19 +134,16 @@ void HandheldUI::updateScanAdjustment() {
     double span = 0.0;
     double start = 0.0;
     double radius = 2.0 * scanOriginal.bandwidth;
-    if (!gui::waterfall.copyScanBins(*scanListening - radius, *scanListening + radius,
+    const auto tuning = sigpath::sourceManager.captureTuning();
+    if (!gui::waterfall.copyScanBins(tuning.id, tuning.centerHz, *scanListening - radius, *scanListening + radius,
             scanAdjustBins, start, span, scanAdjustSerial)) { return; }
-    double center = gui::waterfall.getCenterFrequency();
-    int bins = (int)scanAdjustBins.size();
-    if (scanAdjustGate.accept(scanAdjustSerial, center, start, span, bins)) {
-        handheld::Spectrum spectrum{ scanAdjustBins.data(), bins, start, span, center };
-        double occupied = handheld::occupiedScanBandwidth(spectrum, *scanListening, scanOriginal.bandwidth);
-        if (occupied > 0.0) {
-            scanOccupiedMax = std::max(scanOccupiedMax, occupied);
-            ++scanAdjustFrames;
-            float floor = handheld::noiseFloor(spectrum, start, start + span);
-            if (handheld::channelLevel(spectrum, *scanListening, scanOriginal.bandwidth) - floor < 18.0f) { ++scanWeakFrames; }
-        }
+    handheld::Spectrum spectrum{ scanAdjustBins.data(), (int)scanAdjustBins.size(), start, span, tuning.centerHz };
+    double occupied = handheld::occupiedScanBandwidth(spectrum, *scanListening, scanOriginal.bandwidth);
+    if (occupied > 0.0) {
+        scanOccupiedMax = std::max(scanOccupiedMax, occupied);
+        ++scanAdjustFrames;
+        float floor = handheld::noiseFloor(spectrum, start, start + span);
+        if (handheld::channelLevel(spectrum, *scanListening, scanOriginal.bandwidth) - floor < 18.0f) { ++scanWeakFrames; }
     }
     if (scanAdjustFrames < 3) { return; }
 

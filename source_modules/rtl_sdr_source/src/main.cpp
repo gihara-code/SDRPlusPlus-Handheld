@@ -11,6 +11,7 @@
 #include "async_reader.h"
 #include "gain.h"
 #include <interfaces/source_control.h>
+#include <limits>
 
 #ifdef __ANDROID__
 #include <android_backend.h>
@@ -97,7 +98,7 @@ public:
         config.release(true);
         selectByName(selectedDevName);
 
-        sigpath::sourceManager.registerSource("RTL-SDR", &handler);
+        sigpath::sourceManager.registerSource("RTL-SDR", &handler, tuneCapture);
         core::modComManager.registerInterface("rtl_sdr_source", name, moduleInterfaceHandler, this);
     }
 
@@ -494,7 +495,6 @@ private:
             rtlsdr_close(_this->openDev);
             return;
         }
-        rtlsdr_set_center_freq(_this->openDev, _this->freq);
         rtlsdr_set_freq_correction(_this->openDev, _this->ppm);
         rtlsdr_set_tuner_bandwidth(_this->openDev, 0);
         rtlsdr_set_direct_sampling(_this->openDev, _this->directSamplingMode);
@@ -508,21 +508,14 @@ private:
             rtlsdr_set_tuner_gain(_this->openDev, _this->gainList[_this->gainId]);
         }
         rtlsdr_set_offset_tuning(_this->openDev, _this->offsetTuning);
+        if (!_this->tuneDevice()) {
+            _this->lastError = "RTL-SDR REFUSED THE FREQUENCY";
+            rtlsdr_close(_this->openDev);
+            return;
+        }
 
         _this->asyncCount = (int)roundf(_this->sampleRate / (200 * 512)) * 512;
-
-        rtlsdr_dev_t* dev = _this->openDev;
-        int asyncCount = _this->asyncCount;
-        _this->reader.start(
-            [dev]() {
-                // Sample conversion (asyncHandler) and libusb events run on this thread
-                utils::setThreadName("rtlsdr-usb");
-                if (rtlsdr_reset_buffer(dev) < 0) { flog::error("RTL-SDR: could not reset the buffer"); }
-            },
-            [_this, dev, asyncCount]() {
-                int result = rtlsdr_read_async(dev, asyncHandler, _this, 0, asyncCount);
-                if (result) { flog::warn("RTL-SDR: the read ended with code {0}", result); }
-            });
+        _this->startReading();
 
         _this->hardwareCache = SourceControlHardware();
         _this->running = true;
@@ -533,8 +526,8 @@ private:
     // running read ended by itself.
     static const char* sourceError(void* ctx) {
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
-        if (_this->running) { return _this->reader.ended() ? "RTL-SDR DISCONNECTED" : nullptr; }
-        return _this->lastError.empty() ? nullptr : _this->lastError.c_str();
+        if (!_this->lastError.empty()) { return _this->lastError.c_str(); }
+        return _this->running && _this->reader.ended() ? "RTL-SDR DISCONNECTED" : nullptr;
     }
 
     bool openSelected() {
@@ -557,29 +550,61 @@ private:
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
         if (!_this->running) { return; }
         _this->running = false;
-        _this->reader.stop(
-            [_this]() { _this->stream.stopWriter(); },
-            [_this]() { rtlsdr_cancel_async(_this->openDev); });
-        _this->stream.clearWriteStop();
+        _this->stopReading();
         rtlsdr_close(_this->openDev);
         flog::info("RTLSDRSourceModule '{0}': Stop!", _this->name);
     }
 
     static void tune(double freq, void* ctx) {
+        tuneCapture(freq, 0, ctx);
+    }
+
+    static void tuneCapture(double freq, int capture, void* ctx) {
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
-        if (_this->running) {
-            uint32_t newFreq = freq;
-            int i;
-            for (i = 0; i < 10; i++) {
-                rtlsdr_set_center_freq(_this->openDev, freq);
-                if (rtlsdr_get_center_freq(_this->openDev) == newFreq) { break; }
-            }
-            if (i > 1) {
-                flog::warn("RTL-SDR took {0} attempts to tune...", i);
-            }
-        }
+        if (_this->freq == freq && _this->capture == capture && _this->lastError.empty()) { return; }
         _this->freq = freq;
+        _this->capture = capture;
+        if (_this->running) {
+            // Submitted USB transfers can still contain samples from the old
+            // tuning. The old reader must finish before changing the tuner.
+            _this->stopReading();
+            if (!_this->tuneDevice()) {
+                _this->lastError = "RTL-SDR REFUSED THE FREQUENCY";
+                flog::error("RTL-SDR could not tune {0} Hz", freq);
+                return;
+            }
+            _this->lastError.clear();
+            _this->startReading();
+        }
         flog::info("RTLSDRSourceModule '{0}': Tune: {1}!", _this->name, freq);
+    }
+
+    bool tuneDevice() {
+        if (!std::isfinite(freq) || freq <= 0.0 || freq > std::numeric_limits<uint32_t>::max()) { return false; }
+        uint32_t target = (uint32_t)freq;
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            if (rtlsdr_set_center_freq(openDev, target) == 0 && rtlsdr_get_center_freq(openDev) == target) { return true; }
+        }
+        return false;
+    }
+
+    void startReading() {
+        reader.start([]() { utils::setThreadName("rtlsdr-usb"); }, [this, capture = capture]() {
+            if (rtlsdr_reset_buffer(openDev) < 0) {
+                flog::error("RTL-SDR: could not reset the buffer");
+                return;
+            }
+            // This tag is immutable for the life of this read. A callback
+            // that finishes while Stop is joining still carries the old tag.
+            stream.writeFormat = capture;
+            int result = rtlsdr_read_async(openDev, asyncHandler, this, 0, asyncCount);
+            if (result) { flog::warn("RTL-SDR: the read ended with code {0}", result); }
+        });
+    }
+
+    void stopReading() {
+        reader.stop([this]() { stream.stopWriter(); }, [this]() { rtlsdr_cancel_async(openDev); });
+        stream.clearWriteStop();
     }
 
     static void menuHandler(void* ctx) {
@@ -755,7 +780,8 @@ private:
     double sampleRate;
     SourceManager::SourceHandler handler;
     bool running = false;
-    double freq;
+    double freq = 100000000.0;
+    int capture = 0;
     std::string selectedDevName = "";
     int devId = 0;
     int srId = 0;

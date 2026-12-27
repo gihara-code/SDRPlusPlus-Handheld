@@ -36,7 +36,7 @@ cxx recording $T/test_recording.cpp $C/recording/recorder.cpp $C/recording/encod
   $C/recording/metadata.cpp $C/utils/flog.cpp -DSDRPP_HAVE_MP3 -DSDRPP_HAVE_FLAC -lvolk -lmp3lame -lFLAC -logg -lstdc++fs
 run recording
 cxx bands $T/test_bands.cpp $H/bands.cpp;                                       run bands
-cxx scanner $T/test_scanner.cpp $H/scanner_engine.cpp $H/bands.cpp;             run scanner
+cxx scanner $T/test_scanner.cpp $H/scanner_engine.cpp $H/bands.cpp -lfftw3f -lvolk; run scanner
 cxx gamepad-mappings $T/test_gamepad_mappings.cpp $H/gamepad_mappings.cpp $H/evdev_gamepad.cpp
 run gamepad-mappings
 

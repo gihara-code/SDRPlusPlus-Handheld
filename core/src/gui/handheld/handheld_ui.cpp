@@ -938,6 +938,10 @@ void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
         showToast("START THE RECEIVER FIRST");
         return;
     }
+    if (!sigpath::sourceManager.hasCaptureTuning()) {
+        showToast("THIS SOURCE DOES NOT REPORT SCAN TUNING");
+        return;
+    }
     stopScanner(false);
     double from = gui::mainWindow.getTunedFrequency();
     double now = ImGui::GetTime();
@@ -972,7 +976,6 @@ void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
     }
     handheld::ScanSettings settings = scanSettings(scanBand, scanUsingPreset);
     scanMuteDeclined = false;
-    scanGate = {};
     if (task == ScanTask::Seek) {
         scanner.seek(settings, from, direction, now);
         showToast(direction > 0 ? "SEEK UP" : "SEEK DOWN");
@@ -999,7 +1002,6 @@ void HandheldUI::startSweepSegment() {
         if (mode != sourceControls.directSampling()) { sourceControls.setDirectSampling(mode); }
     }
     sweepCollected = 0;
-    scanGate = {};
     scanner.sweep(scanSettings(scanBand, scanUsingPreset), sweepOrigin, ImGui::GetTime());
 }
 
@@ -1034,19 +1036,22 @@ void HandheldUI::updateScanner() {
         updateScanMonitoring();
         return;
     }
+    if (!sigpath::sourceManager.hasCaptureTuning()) {
+        stopScanner(false);
+        showToast("THIS SOURCE DOES NOT REPORT SCAN TUNING");
+        return;
+    }
     handheld::ScanEngine::Step step;
-    double center = gui::waterfall.getCenterFrequency();
-    double viewCenter = center + gui::waterfall.getViewOffset();
+    const auto tuning = sigpath::sourceManager.captureTuning();
+    double viewCenter = tuning.centerHz + gui::waterfall.getViewOffset();
     double half = gui::waterfall.getViewBandwidth() / 2.0;
     double start = 0.0;
     double span = 0.0;
-    if (gui::waterfall.copyScanBins(viewCenter - half, viewCenter + half, scanReceiverBins, start, span, scanReceiverSerial)) {
+    if (gui::waterfall.copyScanBins(tuning.id, tuning.centerHz, viewCenter - half, viewCenter + half,
+            scanReceiverBins, start, span, scanReceiverSerial)) {
         int count = (int)scanReceiverBins.size();
-        handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, center };
-        // Without a fresh line of the current window there is no decision.
-        if (scanGate.accept(scanReceiverSerial, center, start, span, count)) {
-            step = scanner.update(ImGui::GetTime(), spectrum);
-        }
+        handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, tuning.centerHz };
+        step = scanner.update(ImGui::GetTime(), spectrum);
     }
     if (!sweepBands.empty()) { collectSweepResults(); }
     executeScanStep(step);

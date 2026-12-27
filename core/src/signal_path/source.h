@@ -24,12 +24,20 @@ public:
         const char* (*errorHandler)(void* ctx) = nullptr;
     };
 
+    using CaptureTuneHandler = void (*)(double frequency, int capture, void* ctx);
+
+    struct CaptureTuning {
+        int id = 0;
+        double centerHz = 0.0;
+    };
+
     enum TuningMode {
         NORMAL,
         PANADAPTER
     };
 
     void registerSource(std::string name, SourceHandler* handler);
+    void registerSource(std::string name, SourceHandler* handler, CaptureTuneHandler captureTune);
     void unregisterSource(std::string name);
     void selectSource(std::string name);
     void showSelectedMenu();
@@ -41,6 +49,8 @@ public:
     void setTuningOffset(double offset);
     void setTuningMode(TuningMode mode);
     void setPanadpterIF(double freq);
+    bool hasCaptureTuning() const { return selectedCaptureTune != nullptr; }
+    CaptureTuning captureTuning() const { return capture; }
 
     std::vector<std::string> getSourceNames();
     std::string getSelectedSourceName();
@@ -51,12 +61,20 @@ public:
     Event<double> onRetune;
 
 private:
+    double deviceFrequency(double centerHz) const;
+    void tuneCapture(double centerHz);
+
     std::map<std::string, SourceHandler*> sources;
     std::string selectedName;
     SourceHandler* selectedHandler = NULL;
     double tuneOffset;
-    double currentFreq;
+    double currentFreq = 0.0;
     double ifFreq = 0.0;
     TuningMode tuneMode = TuningMode::NORMAL;
     dsp::stream<dsp::complex_t> nullSource;
+    std::map<std::string, CaptureTuneHandler> captureTuners;
+    CaptureTuneHandler selectedCaptureTune = nullptr;
+    CaptureTuning capture;
+    int lastCaptureId = 0;
+    double captureDeviceHz = 0.0;
 };

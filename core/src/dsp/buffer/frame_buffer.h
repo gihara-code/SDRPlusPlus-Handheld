@@ -59,6 +59,7 @@ namespace dsp::buffer {
 
             if (bypass) {
                 memcpy(out.writeBuf, _in->readBuf, count * sizeof(T));
+            out.writeFormat = _in->readFormat;
                 _in->flush();
                 if (!out.swap(count)) { return -1; }
                 return count;
@@ -77,6 +78,7 @@ namespace dsp::buffer {
                 }
                 memcpy(buffers[writeCur], _in->readBuf, count * sizeof(T));
                 sizes[writeCur] = count;
+                formats[writeCur] = _in->readFormat;
                 writeCur = (writeCur + 1) % TEST_BUFFER_SIZE;
                 queued++;
             }
@@ -95,6 +97,7 @@ namespace dsp::buffer {
                 // Write one to output buffer and unlock in preparation to swap buffers
                 int count = sizes[readCur];
                 memcpy(out.writeBuf, buffers[readCur], count * sizeof(T));
+                int format = formats[readCur];
                 readCur = (readCur + 1) % TEST_BUFFER_SIZE;
                 queued--;
                 uint64_t lost = gap;
@@ -103,6 +106,10 @@ namespace dsp::buffer {
 
                 // The block about to be handed over does not follow the last one.
                 if (lost && onDiscontinuity) { onDiscontinuity(lost); }
+                if constexpr (std::is_same_v<T, complex_t>) {
+                    if (lost) { format = 0; }
+                }
+                out.writeFormat = format;
 
                 // Swap
                 if (!out.swap(count)) { break; }
@@ -153,6 +160,7 @@ namespace dsp::buffer {
         std::condition_variable cnd;
         T* buffers[TEST_BUFFER_SIZE];
         int sizes[TEST_BUFFER_SIZE];
+        int formats[TEST_BUFFER_SIZE];
 
         bool stopWorker = false;
         int queued = 0;    // blocks in the ring

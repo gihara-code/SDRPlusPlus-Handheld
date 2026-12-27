@@ -1,6 +1,9 @@
 #include <gui/handheld/bands.h>
 #include <gui/handheld/scanner_engine.h>
 #include <interfaces/radio.h>
+#include <dsp/buffer/spectrum_framer.h>
+#include <dsp/spectrum_frame.h>
+#include <signal_path/fft_plan.h>
 
 #include <algorithm>
 #include <cassert>
@@ -10,7 +13,6 @@
 
 using handheld::ChannelGrid;
 using handheld::Detection;
-using handheld::FrameGate;
 using handheld::ScanEngine;
 using handheld::ScanSettings;
 using handheld::Spectrum;
@@ -334,32 +336,91 @@ void testStalledReceiver() {
 
 }
 
-// DSP-06: after a retune, only lines produced past the stale ones count, once.
-static void frameGate() {
-    FrameGate gate;
-    uint64_t serial = 10;
-    assert(!gate.accept(serial, 100e6, 99e6, 2e6, 600));
-    assert(!gate.accept(serial + 2, 100e6, 99e6, 2e6, 600));
-    assert(gate.accept(serial + 3, 100e6, 99e6, 2e6, 600));
-    assert(!gate.accept(serial + 3, 100e6, 99e6, 2e6, 600)); // same line again
-    assert(gate.accept(serial + 4, 100e6, 99e6, 2e6, 600));
-    // 100 retunes, with zoom changes and lines that never arrive.
-    double center = 100e6, span = 2e6;
-    for (int i = 0; i < 100; ++i) {
-        serial += 20;
-        center += 1.6e6;
-        if (i % 7 == 0) { span = span == 2e6 ? 1e6 : 2e6; }
-        for (int frame = 0; frame < 10; ++frame) { // UI frames with no new line
-            assert(!gate.accept(serial, center, center - span / 2, span, 600));
+// DSP-06: use real IQ windows and FFTW so an old carrier actually looks like
+// a valid station at the wrong frequency if attributed to the new center.
+static void testRetuneWithDelayedFFT() {
+    constexpr int bins = 1024;
+    constexpr double sampleRate = 1024000.0;
+    constexpr double newCenter = 105e6;
+    constexpr int oldTuning = 17;
+    constexpr int newTuning = 18;
+    dsp::stream<dsp::complex_t> iq;
+    dsp::buffer::SpectrumFramer framer;
+    framer.init(&iq, bins, 0);
+    FFTPlan fft;
+    assert(fft.resize(bins));
+
+    auto submit = [&](int tuning, int toneBin, int start, int count) {
+        for (int i = 0; i < count; ++i) {
+            int sample = start + i;
+            double phase = 2.0 * std::acos(-1.0) * toneBin * sample / bins;
+            // A small impulse supplies a flat floor in addition to the tone.
+            iq.writeBuf[i] = { (float)std::cos(phase) + (sample == 0 ? 0.25f : 0.0f), (float)std::sin(phase) };
         }
-        assert(!gate.accept(serial + 1, center, center - span / 2, span, 600));
-        assert(!gate.accept(serial + 2, center, center - span / 2, span, 600));
-        assert(gate.accept(serial + 3, center, center - span / 2, span, 600));
+        iq.writeFormat = tuning;
+        assert(iq.swap(count));
+        assert(framer.run() == count);
+    };
+    auto spectrum = [&](std::vector<float>& levels, uint64_t serial) {
+        assert(framer.out.tryRead() == bins);
+        dsp::SpectrumFrame frame{ framer.out.readFormat, sampleRate, serial };
+        for (int i = 0; i < bins; ++i) {
+            float shift = i % 2 ? -1.0f : 1.0f;
+            fft.in[i][0] = framer.out.readBuf[i].re * shift;
+            fft.in[i][1] = framer.out.readBuf[i].im * shift;
+        }
+        framer.out.flush();
+        fftwf_execute(fft.plan);
+        for (int i = 0; i < bins; ++i) {
+            float power = fft.out[i][0] * fft.out[i][0] + fft.out[i][1] * fft.out[i][1];
+            levels[i] = 10.0f * std::log10(std::max(power, 1e-15f));
+        }
+        return frame;
+    };
+
+    ScanSettings settings;
+    settings.grid = { 105.1e6, 105.4e6, 100e3, 0 };
+    settings.channelWidthHz = 12500;
+    settings.thresholdDb = 10.0f;
+    ScanEngine engine;
+    engine.seek(settings, newCenter, 1, 0.0);
+    auto scan = [&](const std::vector<float>& levels) {
+        return engine.update(1.0, Spectrum{ levels.data(), bins, newCenter - sampleRate / 2.0, sampleRate, newCenter });
+    };
+
+    // Old capture at 100 MHz with a +100 kHz carrier, delivered after retune.
+    std::vector<float> oldLevels(bins);
+    for (uint64_t serial = 1; serial <= 4; ++serial) {
+        submit(oldTuning, 100, 0, bins);
+        dsp::SpectrumFrame old = spectrum(oldLevels, serial);
+        assert(old.tuning == oldTuning && old.usable(oldTuning, 0));
+        if (old.usable(newTuning, 0)) { scan(oldLevels); }
+        assert(engine.running());
     }
+    auto falseStop = scan(oldLevels);
+    assert(falseStop.event == ScanEngine::Event::Found && near(falseStop.command.frequencyHz, 105.1e6));
+    engine.seek(settings, newCenter, 1, 0.0);
+
+    // A partial old window and the first half of a new one must not produce
+    // an FFT. Complete the new window with a carrier at the real station.
+    submit(oldTuning, 100, 0, bins / 2);
+    assert(framer.out.tryRead() == 0);
+    submit(newTuning, 200, 0, bins / 2);
+    assert(framer.out.tryRead() == 0);
+    submit(newTuning, 200, bins / 2, bins / 2);
+    std::vector<float> freshLevels(bins);
+    dsp::SpectrumFrame fresh = spectrum(freshLevels, 5);
+    assert(fresh.usable(newTuning, 0));
+    assert(!fresh.usable(newTuning, fresh.serial));
+    assert(!fresh.usable(newTuning, fresh.serial + 1));
+    assert(!fresh.usable(newTuning + 1, 0)); // returning to the same center is a new tuning
+    auto stop = scan(freshLevels);
+    assert(stop.event == ScanEngine::Event::Found && near(stop.command.frequencyHz, 105.2e6));
+    std::puts("PASS: scanner rejects a delayed FFT after retuning and finds the fresh carrier");
 }
 
 int main() {
-    frameGate();
+    testRetuneWithDelayedFFT();
     testDetection();
     testSeek();
     testSweep();

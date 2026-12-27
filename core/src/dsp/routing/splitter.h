@@ -1,7 +1,7 @@
 #pragma once
 #include "../sink.h"
 #include <atomic>
-#include <set>
+#include <map>
 
 namespace dsp::routing {
     template <class T>
@@ -27,7 +27,7 @@ namespace dsp::routing {
             base_type::tempStop();
             base_type::registerOutput(stream);
             streams.push_back(stream);
-            if (droppable) { observers.insert(stream); }
+            if (droppable) { observers.emplace(stream, false); }
             base_type::tempStart();
         }
 
@@ -54,12 +54,21 @@ namespace dsp::routing {
             if (count < 0) { return -1; }
 
             for (const auto& stream : streams) {
-                if (observers.count(stream) && !stream->writable()) {
-                    droppedBlocks++;
-                    continue;
+                int format = base_type::_in->readFormat;
+                auto observer = observers.find(stream);
+                if (observer != observers.end()) {
+                    if (!stream->writable()) {
+                        observer->second = true;
+                        droppedBlocks++;
+                        continue;
+                    }
+                    if constexpr (std::is_same_v<T, complex_t>) {
+                        if (observer->second) { format = 0; }
+                    }
+                    observer->second = false;
                 }
                 memcpy(stream->writeBuf, base_type::_in->readBuf, count * sizeof(T));
-                stream->writeFormat = base_type::_in->readFormat;
+                stream->writeFormat = format;
                 if (!stream->swap(count)) {
                     base_type::_in->flush();
                     return -1;
@@ -76,7 +85,8 @@ namespace dsp::routing {
 
     protected:
         std::vector<stream<T>*> streams;
-        std::set<stream<T>*> observers;
+        // A true value means the last delivered block is separated by a gap.
+        std::map<stream<T>*, bool> observers;
 
     };
 }

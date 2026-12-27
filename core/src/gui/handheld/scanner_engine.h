@@ -32,33 +32,6 @@ struct Spectrum {
     bool valid() const { return levels && count > 8 && spanHz > 0.0; }
 };
 
-// Which FFT lines a scan decision may use. After the window moves (retune or
-// zoom) the line already queued and the one whose samples were being captured
-// still show the old place, so both are skipped; no line is used twice.
-class FrameGate {
-public:
-    static constexpr int STALE_LINES = 2;
-
-    // serial: lines produced so far.
-    bool accept(uint64_t serial, double centerHz, double startHz, double spanHz, int count) {
-        if (centerHz != center || startHz != start || spanHz != span || count != width) {
-            center = centerHz;
-            start = startHz;
-            span = spanHz;
-            width = count;
-            first = serial + STALE_LINES + 1;
-        }
-        if (serial < first || serial == used) { return false; }
-        used = serial;
-        return true;
-    }
-
-private:
-    double center = 0.0, start = 0.0, span = 0.0;
-    int width = 0;
-    uint64_t first = 0, used = 0;
-};
-
 // Channels sit at offsetHz + n * stepHz, from minHz to maxHz.
 struct ChannelGrid {
     double minHz = 0.0;

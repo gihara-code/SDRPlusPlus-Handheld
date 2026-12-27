@@ -233,8 +233,8 @@ float* MainWindow::acquireFFTBuffer(void* ctx) {
     return gui::waterfall.getFFTBuffer();
 }
 
-void MainWindow::releaseFFTBuffer(void* ctx) {
-    gui::waterfall.pushFFT();
+void MainWindow::releaseFFTBuffer(void* ctx, int tuning, double sampleRate) {
+    gui::waterfall.pushFFT(tuning, sampleRate);
 }
 
 void MainWindow::vfoAddedHandler(VFOManager::VFO* vfo, void* ctx) {

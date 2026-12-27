@@ -1,6 +1,6 @@
 #pragma once
 #include "../dsp/buffer/frame_buffer.h"
-#include "../dsp/buffer/reshaper.h"
+#include "../dsp/buffer/spectrum_framer.h"
 #include "../dsp/multirate/power_decimator.h"
 #include "../dsp/correction/dc_blocker.h"
 #include "../dsp/chain.h"
@@ -21,7 +21,7 @@ public:
         NUTTALL
     };
 
-    void init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool buffering, int decimRatio, bool dcBlocking, int fftSize, double fftRate, FFTWindow fftWindow, float* (*acquireFFTBuffer)(void* ctx), void (*releaseFFTBuffer)(void* ctx), void* fftCtx);
+    void init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool buffering, int decimRatio, bool dcBlocking, int fftSize, double fftRate, FFTWindow fftWindow, float* (*acquireFFTBuffer)(void* ctx), void (*releaseFFTBuffer)(void* ctx, int tuning, double sampleRate), void* fftCtx);
 
     void setInput(dsp::stream<dsp::complex_t>* in);
     void setSampleRate(double sampleRate);
@@ -55,7 +55,7 @@ public:
 
 protected:
     static void handler(dsp::complex_t* data, int count, void* ctx);
-    void updateFFTPath(bool updateWaterfall = false);
+    void updateFFTPath(int requestedSize = 0);
 
     static inline double genDCBlockRate(double sampleRate) {
         return 50.0 / sampleRate;
@@ -82,7 +82,7 @@ protected:
 
     // FFT
     dsp::stream<dsp::complex_t> fftIn;
-    dsp::buffer::Reshaper<dsp::complex_t> reshape;
+    dsp::buffer::SpectrumFramer reshape;
     dsp::sink::Handler<dsp::complex_t> fftSink;
 
     // VFOs
@@ -96,11 +96,12 @@ protected:
     double _fftRate;
     FFTWindow _fftWindow;
     float* (*_acquireFFTBuffer)(void* ctx);
-    void (*_releaseFFTBuffer)(void* ctx);
+    void (*_releaseFFTBuffer)(void* ctx, int tuning, double sampleRate);
     void* _fftCtx;
 
     // Processing data
     int _nzFFTSize;
+    double fftSampleRate;
     float* fftWindowBuf;
     FFTPlan fft;
     float* fftDbOut;

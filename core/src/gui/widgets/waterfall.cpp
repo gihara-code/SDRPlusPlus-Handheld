@@ -734,6 +734,7 @@ namespace ImGui {
 
         if (waterfallVisible) {
             // Raw FFT resize
+            scanFrame.tuning = 0;
             fftLines = std::min<int>(fftLines, waterfallHeight) - 1;
             if (rawFFTs != NULL) {
                 if (currentFFTLine != 0) {
@@ -894,7 +895,7 @@ namespace ImGui {
         return rawFFTs;
     }
 
-    void WaterFall::pushFFT() {
+    void WaterFall::pushFFT(int tuning, double sampleRate) {
         if (rawFFTs == NULL) { return; }
         std::lock_guard<std::recursive_mutex> lck(latestFFTMtx);
         if (waterfallVisible && waterfallHeight < 1) { buf_mtx.unlock(); return; }
@@ -919,9 +920,7 @@ namespace ImGui {
             fftLines = 1;
         }
 
-        if (latestFFT != NULL && fftLines != 0) {
-            scanSerial++;
-        }
+        scanFrame = { tuning, sampleRate, scanFrame.serial + 1 };
 
         // Apply smoothing if enabled
         if (fftSmoothing && latestFFT != NULL && smoothingBuf != NULL && fftLines != 0) {
@@ -1147,6 +1146,7 @@ namespace ImGui {
     void WaterFall::setRawFFTSize(int size) {
         std::lock_guard<std::recursive_mutex> lck(buf_mtx);
         rawFFTSize = size;
+        scanFrame.tuning = 0;
         int wfSize = std::max<int>(1, waterfallHeight);
         if (rawFFTs != NULL) {
             rawFFTs = (float*)realloc(rawFFTs, rawFFTSize * wfSize * sizeof(float));
@@ -1225,16 +1225,17 @@ namespace ImGui {
         return latestFFT;
     }
 
-    bool WaterFall::copyScanBins(double lowHz, double highHz, std::vector<float>& bins,
+    bool WaterFall::copyScanBins(int tuning, double centerHz, double lowHz, double highHz, std::vector<float>& bins,
         double& startHz, double& spanHz, uint64_t& serial) {
         std::unique_lock<std::recursive_mutex> lock(buf_mtx, std::try_to_lock);
-        if (!lock || !rawFFTs || fftLines <= 0 || rawFFTSize <= 0 || wholeBandwidth <= 0 || serial == scanSerial) {
+        if (!lock || !rawFFTs || fftLines <= 0 || rawFFTSize <= 0 ||
+            centerHz != centerFreq || !scanFrame.usable(tuning, serial)) {
             return false;
         }
-        double binHz = wholeBandwidth / rawFFTSize;
-        double firstHz = centerFreq - wholeBandwidth / 2.0;
+        double binHz = scanFrame.sampleRate / rawFFTSize;
+        double firstHz = centerHz - scanFrame.sampleRate / 2.0;
         double low = std::max(lowHz, firstHz);
-        double high = std::min(highHz, firstHz + wholeBandwidth);
+        double high = std::min(highHz, firstHz + scanFrame.sampleRate);
         if (low >= high) { return false; }
         int first = (int)std::floor((low - firstHz) / binHz);
         int last = std::min(rawFFTSize - 1, (int)std::floor((high - firstHz) / binHz));
@@ -1242,7 +1243,7 @@ namespace ImGui {
         bins.assign(raw + first, raw + last + 1);
         startHz = firstHz + first * binHz;
         spanHz = (last - first + 1) * binHz;
-        serial = scanSerial;
+        serial = scanFrame.serial;
         return true;
     }
 
@@ -1417,6 +1418,7 @@ namespace ImGui {
 
     void WaterFall::showWaterfall() {
         buf_mtx.lock();
+        scanFrame.tuning = 0;
         if (rawFFTs == NULL) {
             flog::error("Null rawFFT");
         }
@@ -1429,6 +1431,7 @@ namespace ImGui {
 
     void WaterFall::hideWaterfall() {
         buf_mtx.lock();
+        scanFrame.tuning = 0;
         waterfallVisible = false;
         onResize();
         buf_mtx.unlock();

@@ -143,8 +143,8 @@ namespace dsp {
         T* writeBuf;
         T* readBuf;
 
-        // What describes a block besides its samples (the audio sample rate, 0
-        // when unknown). The producer sets writeFormat while no swap is running;
+        // Audio streams use the sample rate, tagged IQ streams use the tuning
+        // ID, and zero means unknown. The producer sets writeFormat before swap;
         // it reaches readFormat with the block it was swapped with.
         int writeFormat = 0;
         int readFormat = 0;

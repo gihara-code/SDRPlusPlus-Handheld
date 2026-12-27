@@ -336,7 +336,6 @@ private:
     std::vector<int> memoryRows;
 
     handheld::ScanEngine scanner;
-    handheld::FrameGate scanGate;
     std::vector<float> scanReceiverBins;
     uint64_t scanReceiverSerial = 0;
     handheld::ScanPreset scanPreset = handheld::ScanPreset::CurrentBand;
@@ -382,7 +381,6 @@ private:
     };
     ScanAdjustment scanOriginal;
     ScanAdjustment scanSuggested;
-    handheld::FrameGate scanAdjustGate;
     double scanAdjustAfter = 0.0;
     double scanAdjustDeadline = 0.0;
     int scanAdjustFrames = 0;

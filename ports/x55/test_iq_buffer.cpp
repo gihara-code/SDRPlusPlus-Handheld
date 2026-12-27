@@ -49,6 +49,7 @@ static void round(dsp::buffer::SampleFrameBuffer<dsp::complex_t>& buffer, dsp::s
     std::vector<uint64_t>& gaps, int sent, int& first) {
     uint64_t droppedBefore = buffer.droppedBlocks;
     gaps.clear();
+    in.writeFormat = 17;
     for (int i = 0; i < sent; ++i) {
         in.writeBuf[0] = { (float)(first + i), 0.0f };
         assert(in.swap(1));
@@ -60,6 +61,7 @@ static void round(dsp::buffer::SampleFrameBuffer<dsp::complex_t>& buffer, dsp::s
     for (int i = lost; i < sent; ++i) {
         assert(buffer.out.read() == 1);
         assert(buffer.out.readBuf[0].re == (float)(first + i)); // oldest dropped, order kept
+        assert(buffer.out.readFormat == (lost && i == lost ? 0 : 17));
         // The gap is announced before the first block after it, and only then.
         assert(gaps.size() == (lost ? 1u : 0u));
         buffer.out.flush();

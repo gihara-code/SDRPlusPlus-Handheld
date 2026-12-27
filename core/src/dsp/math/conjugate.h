@@ -19,6 +19,7 @@ namespace dsp::math {
             if (count < 0) { return -1; }
 
             process(count, base_type::_in->readBuf, base_type::out.writeBuf);
+            base_type::out.writeFormat = base_type::_in->readFormat;
 
             base_type::_in->flush();
             if (!base_type::out.swap(count)) { return -1; }
