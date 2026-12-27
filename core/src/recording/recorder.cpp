@@ -213,15 +213,28 @@ void Recorder::shutdown(const std::string& reason) {
         if (writer.joinable()) { writer.join(); }
     };
     wait();
-    if (tailPending()) {
-        // Stopped while a full file was being closed: save the rest too.
+    // Stopped while a full file was being closed: save the rest too, in as many
+    // parts as it takes.
+    while (tailPending()) {
+        Status last = status();
+        if (!last.error.empty() || last.reason == "disk_full") { break; }
         StartRequest next;
         {
             std::lock_guard<std::mutex> lock(mutex);
             next = request;
         }
         ++next.part;
-        if (start(next)) { wait(); }
+        if (!start(next)) { break; }
+        wait();
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!fileFrames) { break; } // no progress: do not spin
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    if (carry && tail && tailEnd > historyStart) {
+        if (result.error.empty()) { result.error = "the end of the recording could not be saved"; }
+        flog::error("Recorder: {0} frames left unsaved: {1}", tailEnd - historyStart, result.error);
+        carry = tail = false;
+        historyStart = writeCount;
     }
 }
 
@@ -487,6 +500,11 @@ void Recorder::run() {
             if (reason != "overload") { reason = "write_error"; }
         }
         if (failed && failure.empty()) { failure = encoder->error().empty() ? reason : encoder->error(); }
+        if (reason == "disk_full" && failure.empty()) {
+            std::lock_guard<std::mutex> lock(mutex);
+            // Full with a stop already requested: what was still queued is lost.
+            if (!carry && readCount < stopCount) { failure = "disk full: the end of the recording was not saved"; }
+        }
         {
             std::lock_guard<std::mutex> lock(mutex);
             result.bytes = encoder->bytes();

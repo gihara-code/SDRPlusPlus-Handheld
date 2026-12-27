@@ -9,6 +9,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -132,6 +133,123 @@ static int indexLines(const fs::path& directory) {
         ++count;
     }
     return count;
+}
+
+// Every WAV of a session in part order: the left channel, checked against the
+// sidecars (same session, consecutive parts).
+struct Parts {
+    std::vector<int16_t> left;
+    std::vector<std::string> reasons;
+    std::vector<int> rates;
+    int count = 0;
+};
+
+static Parts readParts(const fs::path& directory, const std::string& extension = "wav") {
+    std::map<int, json> byPart;
+    for (const auto& entry : fs::directory_iterator(directory)) {
+        if (entry.path().extension() != ".json") { continue; }
+        json document = json::parse(readAll(entry.path()), nullptr, false);
+        if (document.is_object() && document.contains("part")) { byPart[document["part"].get<int>()] = document; }
+    }
+    Parts out;
+    std::string session;
+    for (auto& [part, document] : byPart) {
+        assert(part == ++out.count);
+        if (session.empty()) { session = document["session_id"]; }
+        assert(document["session_id"] == session);
+        const json& why = document["finalization"]["reason"];
+        out.reasons.push_back(why.is_string() ? why.get<std::string>() : "");
+        out.rates.push_back(document["audio"]["sample_rate_hz"]);
+        if (extension != "wav") { continue; }
+        std::string data = readAll(directory / document["audio_file"].get<std::string>());
+        assert(le32(data, 24) == document["audio"]["sample_rate_hz"].get<uint32_t>());
+        for (size_t at = 44; at + 4 <= data.size(); at += 4) {
+            int16_t sample;
+            std::memcpy(&sample, &data[at], 2);
+            out.left.push_back(sample);
+        }
+    }
+    return out;
+}
+
+static void checkRamp(const std::vector<int16_t>& samples, uint64_t first) {
+    for (size_t i = 0; i < samples.size(); ++i) { assert(samples[i] == (int)((first + i) % 20000)); }
+}
+
+// REC-02: shutdown with a pre-record that needs many parts saves all of it.
+static void shutdownTail(const fs::path& base) {
+    fs::path directory = base / "tail";
+    uint64_t next = 0;
+    size_t lineBytes = 0;
+    for (bool userStopFirst : { false, true }) {
+        fs::remove_all(directory);
+        Recorder recorder;
+        assert(recorder.configure(RATE, 1));
+        next = 0;
+        push(recorder, next, 1.0);
+        StartRequest r = request(directory, Format::WAV, 2);
+        r.maxFileBytes = 24000;
+        assert(recorder.start(r));
+        if (userStopFirst) { recorder.stop("user"); }
+        recorder.shutdown();
+        assert(!recorder.tailPending() && !recorder.active());
+        assert(recorder.status().error.empty() && recorder.status().droppedFrames == 0);
+        Parts parts = readParts(directory);
+        assert(parts.count > 2 && parts.left.size() == RATE);
+        checkRamp(parts.left, 0);
+        assert(parts.reasons.back() == (userStopFirst ? "user" : "shutdown"));
+        for (int i = 0; i + 1 < parts.count; ++i) { assert(parts.reasons[i] == "size_limit"); }
+        assert(recorder.release() && !recorder.tailPending());
+        std::istringstream lines(readAll(directory / INDEX_FILE));
+        std::string line;
+        std::getline(lines, line);
+        lineBytes = line.size() + 1;
+    }
+
+    // Ordinary stop, and a cut exactly at the limit: one file, then nothing owed.
+    {
+        fs::remove_all(directory);
+        Recorder recorder;
+        assert(recorder.configure(RATE, 0));
+        StartRequest r = request(directory, Format::WAV, 2);
+        r.maxFileBytes = 44 + 4096 * 4;
+        assert(recorder.start(r));
+        next = 0;
+        std::vector<float> none;
+        push(recorder, next, 4096.0 / RATE);
+        recorder.stop("user");
+        recorder.shutdown();
+        Parts parts = readParts(directory);
+        assert(parts.left.size() == 4096 && !recorder.tailPending() && recorder.status().error.empty());
+        checkRamp(parts.left, 0);
+    }
+
+    // A part that fails in the middle of the tail (here the index reaches the
+    // file size limit of the process on the second part): explicit error, no loop.
+    {
+        fs::remove_all(directory);
+        fs::create_directories(directory);
+        const rlim_t limit = 40000;
+        std::ofstream(directory / INDEX_FILE) << std::string(limit - lineBytes - lineBytes / 2, ' ') << "\n";
+        std::signal(SIGXFSZ, SIG_IGN);
+        rlimit old = {};
+        getrlimit(RLIMIT_FSIZE, &old);
+        rlimit small = { limit, old.rlim_max };
+        Recorder recorder;
+        assert(recorder.configure(RATE, 1));
+        next = 0;
+        push(recorder, next, 1.0);
+        StartRequest r = request(directory, Format::WAV, 2);
+        r.maxFileBytes = 24000;
+        setrlimit(RLIMIT_FSIZE, &small);
+        assert(recorder.start(r));
+        recorder.shutdown();
+        setrlimit(RLIMIT_FSIZE, &old);
+        assert(!recorder.status().error.empty() && !recorder.tailPending() && !recorder.active());
+        assert(recorder.status().part == 2);
+        assert(recorder.release());
+    }
+    fs::remove_all(directory);
 }
 
 int main(int argc, char** argv) {
@@ -442,6 +560,8 @@ int main(int argc, char** argv) {
         std::string wav = readAll(directory / status.file);
         assert(le32(wav, 40) == (wav.size() - 44) / 4 * 4);
     }
+
+    shutdownTail(directory);
 
     if (argc <= 1) { fs::remove_all(directory); }
     std::printf("recording: ok\n");
