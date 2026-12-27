@@ -303,6 +303,10 @@ private:
         }
         if (!demod) { return NULL; }
 
+        // RAW has no rate of its own: its bandwidths are the audio rate, which
+        // it must know before being asked for them.
+        if (id == DemodID::RADIO_DEMOD_RAW) { demod->AFSampRateChanged(stream.getSampleRate()); }
+
         // Default config
         double bw = demod->getDefaultBandwidth();
         config.acquire();

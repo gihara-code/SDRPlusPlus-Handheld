@@ -62,7 +62,7 @@ namespace demod {
         dsp::stream<dsp::stereo_t>* getOutput() { return &c2s.out; }
 
     private:
-        double audioSampleRate;
+        double audioSampleRate = 48000.0;
         dsp::convert::ComplexToStereo c2s;
 
         std::string name;
