@@ -145,6 +145,9 @@ private:
     std::string scanRangeName() const;
     void startScan(handheld::ScanEngine::Task task, int direction = 1, bool preset = false);
     void startSweepSegment();
+    void applyScanBand(int band);
+    void startNextScanBand();
+    void restoreSeekReception();
     void stopScanner(bool announce = true);
     bool scanActive() const { return scanner.running() || scanMonitoring; }
     void updateScanner();
@@ -351,6 +354,15 @@ private:
     // The running sweep visits one band at a time and restores the receiver.
     int scanBand = -1;
     std::vector<int> sweepBands;
+    // Seek or Scan over several bands: their order, how many were finished, and
+    // which of the two it is. Empty for a single range.
+    std::vector<int> scanLegs;
+    size_t scanLeg = 0;
+    handheld::ScanEngine::Task scanLegTask = handheld::ScanEngine::Task::Idle;
+    int scanDirection = 1;
+    // Reception as it was before a Seek or Scan took it over, for when it ends
+    // with nothing.
+    struct { int mode = 0; float bandwidth = 0.0f; int deemphasis = 0; bool stereo = false; } scanBefore;
     size_t sweepBand = 0;
     size_t sweepCollected = 0;
     double sweepOrigin = 0.0;

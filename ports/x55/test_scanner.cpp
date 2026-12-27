@@ -473,7 +473,47 @@ static void narrowStepFrequency() {
     }
 }
 
+// A preset with several bands: Seek and Scan take them in turn.
+static void testBandRoute() {
+    const auto& all = handheld::bands();
+    std::vector<int> ranges = handheld::scanPresetBands(handheld::ScanPreset::Shortwave);
+    assert(ranges.size() > 2);
+    const handheld::Band& third = all[ranges[2]];
+    std::vector<int> up = handheld::scanRoute(ranges, third.minHz, 1);
+    assert(up.size() == ranges.size() && up[0] == ranges[2] && up[1] == ranges[3] && up.back() == ranges[1]);
+    std::vector<int> down = handheld::scanRoute(ranges, third.maxHz, -1);
+    assert(down[0] == ranges[2] && down[1] == ranges[1] && down[2] == ranges[0] && down[3] == ranges.back());
+    // Between two bands: the next one ahead. Past the last: round to the first.
+    assert(handheld::scanRoute(ranges, third.maxHz + 1.0, 1)[0] == ranges[3]);
+    assert(handheld::scanRoute(ranges, 1e12, 1) == ranges);
+
+    // Without wrap a band ends instead of starting over, with no retune.
+    for (int direction : { 1, -1 }) {
+        for (ScanEngine::Task task : { ScanEngine::Task::Seek, ScanEngine::Task::Scan }) {
+            if (task == ScanEngine::Task::Scan && direction < 0) { continue; }
+            Receiver rx;
+            ScanSettings settings = settingsFor("FM");
+            settings.wrap = false;
+            ScanEngine engine;
+            double from = direction > 0 ? 0.0 : 1e12;
+            if (task == ScanEngine::Task::Seek) { engine.seek(settings, from, direction, rx.now); }
+            else { engine.scan(settings, from, rx.now); }
+            assert(rx.run(engine) == ScanEngine::Event::EndOfRange);
+            assert(!engine.running() && rx.retunes > 5);
+        }
+    }
+    // A station in the next leg is found from "outside the grid".
+    Receiver rx;
+    rx.stations = { { 88.3e6, -40.0f, 80e3 } };
+    ScanSettings settings = settingsFor("FM");
+    settings.wrap = false;
+    ScanEngine engine;
+    engine.seek(settings, 0.0, 1, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found && near(rx.vfo, 88.3e6));
+}
+
 int main() {
+    testBandRoute();
     narrowStepFrequency();
     noiseIsNotAStation();
     testRetuneWithDelayedFFT();

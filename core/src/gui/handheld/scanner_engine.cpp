@@ -45,6 +45,16 @@ std::vector<int> scanPresetBands(ScanPreset preset) {
     return result;
 }
 
+std::vector<int> scanRoute(std::vector<int> ranges, double fromHz, int direction) {
+    const auto& all = bands();
+    if (direction < 0) { std::reverse(ranges.begin(), ranges.end()); }
+    auto first = std::find_if(ranges.begin(), ranges.end(), [&](int band) {
+        return direction > 0 ? fromHz <= all[band].maxHz : fromHz >= all[band].minHz;
+    });
+    if (first != ranges.end()) { std::rotate(ranges.begin(), first, ranges.end()); }
+    return ranges;
+}
+
 float noiseFloor(const Spectrum& spectrum, double fromHz, double toHz) {
     if (!spectrum.valid()) { return MISSING; }
     int low = std::clamp(binIndex(spectrum, std::min(fromHz, toHz)), 0, spectrum.count - 1);
@@ -247,6 +257,11 @@ ScanEngine::Step ScanEngine::examineWindow(double now, const Spectrum& spectrum)
     double first = stepFrequency(cursor, step, grid.offsetHz, direction);
     if (!inGrid(first)) {
         if (currentTask == Task::Sweep) { return finish(Event::SweepDone, origin); }
+        if (!config.wrap) {
+            Step end = finish(Event::EndOfRange, origin);
+            end.command = {};
+            return end;
+        }
         cursor = direction > 0 ? grid.minHz - step * 0.5 : grid.maxHz + step * 0.5;
         first = stepFrequency(cursor, step, grid.offsetHz, direction);
         if (!inGrid(first)) { return finish(Event::NotFound, origin); }

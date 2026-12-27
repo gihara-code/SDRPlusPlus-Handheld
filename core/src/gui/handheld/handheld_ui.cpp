@@ -948,33 +948,26 @@ void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
     scanUsingPreset = preset && scanPreset != handheld::ScanPreset::CurrentBand;
     auto ranges = scanUsingPreset ? handheld::scanPresetBands(scanPreset) : std::vector<int>{};
     if (ranges.empty()) { ranges.push_back(scanUsingPreset ? -1 : activeBand()); }
-    const auto& bands = handheld::bands();
-    scanBand = direction > 0 ? ranges.front() : ranges.back();
+    scanLegs.clear();
+    scanLeg = 0;
+    scanLegTask = task;
+    scanDirection = direction;
+    sweepOrigin = from;
+    sweepDirectSampling = sourceControls.available() ? sourceControls.directSampling() : 0;
+    scanBefore = { radio.mode(), radio.bandwidth(), radio.deemphasis(), radio.stereo() };
+    scanBand = ranges.front();
     if (scanBand >= 0 && task != ScanTask::Sweep) {
-        if (direction < 0) { std::reverse(ranges.begin(), ranges.end()); }
-        for (int index : ranges) {
-            if (direction > 0 ? from <= bands[index].maxHz : from >= bands[index].minHz) {
-                scanBand = index;
-                break;
-            }
-        }
-        if (scanUsingPreset) {
-            const auto& band = bands[scanBand];
-            radio.setMode(band.mode);
-            radio.setBandwidth(band.bandwidthHz);
-            if (band.deemphasisUs >= 0) { radio.setDeemphasis(band.deemphasisUs); }
-            if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo && fmStereo); }
-            if (sourceControls.available()) {
-                int direct = band.hf && hfDirectSampling ? 2 : 0;
-                if (direct != sourceControls.directSampling()) { sourceControls.setDirectSampling(direct); }
-            }
-        }
+        ranges = handheld::scanRoute(ranges, from, direction);
+        scanBand = ranges.front();
+        if (ranges.size() > 1) { scanLegs = ranges; }
+        if (scanUsingPreset) { applyScanBand(scanBand); }
     }
     else if (scanBand < 0 && task != ScanTask::Sweep && (scanUsingPreset || task != ScanTask::Seek)) {
         radio.setMode(scannerMode);
         if (scanUsingPreset) { radio.setBandwidth(SCAN_BANDWIDTHS[scannerMode]); }
     }
     handheld::ScanSettings settings = scanSettings(scanBand, scanUsingPreset);
+    settings.wrap = scanLegs.empty();
     scanMuteDeclined = false;
     if (task == ScanTask::Seek) {
         scanner.seek(settings, from, direction, now);
@@ -987,12 +980,54 @@ void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
     else if (task == ScanTask::Sweep) {
         sweepBands = std::move(ranges);
         sweepBand = 0;
-        sweepOrigin = from;
-        sweepDirectSampling = sourceControls.available() ? sourceControls.directSampling() : 0;
         startSweepSegment();
         showToast("SWEEP " + scanRangeName());
     }
     setScanMute(true);
+}
+
+void HandheldUI::applyScanBand(int index) {
+    const auto& band = handheld::bands()[index];
+    radio.setMode(band.mode);
+    radio.setBandwidth(band.bandwidthHz);
+    if (band.deemphasisUs >= 0) { radio.setDeemphasis(band.deemphasisUs); }
+    if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo && fmStereo); }
+    if (sourceControls.available()) {
+        int direct = band.hf && hfDirectSampling ? 2 : 0;
+        if (direct != sourceControls.directSampling()) { sourceControls.setDirectSampling(direct); }
+    }
+}
+
+// The engine reached the end of one band of a preset: go on with the next. A
+// Seek gives up once it is through the first band a second time, which covers
+// the part behind where it started.
+void HandheldUI::startNextScanBand() {
+    if (++scanLeg > scanLegs.size() && scanLegTask == ScanTask::Seek) {
+        restoreSeekReception();
+        setScanMute(false);
+        showToast("NO STATION FOUND");
+        return;
+    }
+    scanBand = scanLegs[scanLeg % scanLegs.size()];
+    applyScanBand(scanBand);
+    handheld::ScanSettings settings = scanSettings(scanBand, scanUsingPreset);
+    settings.wrap = false;
+    // Outside every band: the engine starts at the near end of this one.
+    double from = scanDirection > 0 ? 0.0 : 1e12;
+    if (scanLegTask == ScanTask::Seek) { scanner.seek(settings, from, scanDirection, ImGui::GetTime()); }
+    else { scanner.scan(settings, from, ImGui::GetTime()); }
+}
+
+void HandheldUI::restoreSeekReception() {
+    // The mode first: it resets the bandwidth.
+    if (radio.mode() != scanBefore.mode) { radio.setMode(scanBefore.mode); }
+    if (radio.bandwidth() != scanBefore.bandwidth) { radio.setBandwidth(scanBefore.bandwidth); }
+    if (radio.deemphasis() != scanBefore.deemphasis) { radio.setDeemphasis(scanBefore.deemphasis); }
+    if (scanBefore.mode == RADIO_IFACE_MODE_WFM && radio.stereo() != scanBefore.stereo) { radio.setStereo(scanBefore.stereo); }
+    if (sourceControls.available() && sourceControls.directSampling() != sweepDirectSampling) {
+        sourceControls.setDirectSampling(sweepDirectSampling);
+    }
+    gui::mainWindow.tuneTo(sweepOrigin);
 }
 
 void HandheldUI::startSweepSegment() {
@@ -1022,7 +1057,7 @@ void HandheldUI::stopScanner(bool announce) {
     // An interrupted seek or sweep returns to where it started; a scan
     // stays on whatever it was listening to.
     if (task == ScanTask::Sweep) { restoreSweepReception(); }
-    else if (task == ScanTask::Seek) { gui::mainWindow.tuneTo(scanner.startFrequency()); }
+    else if (task == ScanTask::Seek) { restoreSeekReception(); }
     if (announce) { showToast("SCAN STOPPED"); }
 }
 
@@ -1070,6 +1105,18 @@ void HandheldUI::executeScanStep(const handheld::ScanEngine::Step& step) {
         }
         return;
     }
+    if (step.event == Event::EndOfRange && !scanLegs.empty()) {
+        startNextScanBand();
+        return;
+    }
+    // Nothing found, or a stalled tuner (which ends the whole route): back to
+    // what was being received. The engine only knows its own band.
+    if (step.event == Event::NotFound) {
+        restoreSeekReception();
+        setScanMute(false);
+        showToast("NO STATION FOUND");
+        return;
+    }
     double frequency = step.command.frequencyHz;
     if (step.command.kind == Kind::TuneCenter) {
         // The whole next window becomes visible to the FFT.
@@ -1080,7 +1127,6 @@ void HandheldUI::executeScanStep(const handheld::ScanEngine::Step& step) {
     }
 
     if (step.event == Event::Found) { showToast("STATION " + widgets::formatFrequency(frequency)); }
-    else if (step.event == Event::NotFound) { showToast("NO STATION FOUND"); }
     // Audio only on a station.
     setScanMute(scanner.running() && !scanner.holding());
 }

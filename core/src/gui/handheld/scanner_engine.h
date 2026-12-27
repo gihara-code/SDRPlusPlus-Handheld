@@ -17,6 +17,10 @@ const char* scanPresetName(ScanPreset preset);
 // resolved by the caller using the receiver state and the saved range.
 std::vector<int> scanPresetBands(ScanPreset preset);
 
+// The bands a Seek or Scan visits, one after the other: in the direction of
+// travel, starting with the one that holds fromHz or comes next.
+std::vector<int> scanRoute(std::vector<int> ranges, double fromHz, int direction);
+
 // The latest FFT line as shown by the waterfall: `count` levels in dB spread
 // evenly over [startHz, startHz + spanHz). centerHz is the tuner frequency,
 // where RTL-SDR dongles show a DC spike.
@@ -75,6 +79,7 @@ struct ScanSettings {
     float thresholdDb = 10.0f;       // above the noise floor
     double settleSeconds = 0.25;     // after a retune, before the FFT is trusted
     double lingerSeconds = 2.0;      // Scan: stay this long after a signal drops
+    bool wrap = true;                // Seek, Scan: false ends at the grid's end
 };
 
 // Background scanning state machine. The caller feeds it the latest FFT
@@ -95,6 +100,7 @@ public:
         Found,     // Seek or Scan stopped on a station (the command tunes it)
         NotFound,  // Seek went round the whole range (the command tunes back)
         SweepDone, // results in found() (the command tunes back)
+        EndOfRange, // Seek or Scan without wrap: no more channels (no command)
     };
 
     struct Step {
