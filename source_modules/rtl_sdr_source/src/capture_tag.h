@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <mutex>
 
 // Which tuning the samples of each USB buffer belong to, without stopping the
@@ -38,3 +39,18 @@ private:
     int current = 0;
     int stale = 0;
 };
+
+// Retunes while the read goes on. set(hz) moves the tuner and says whether it
+// took. A refused frequency puts the tuner back on the last good one (0: none),
+// so reception carries on; its buffers stay unknown, as they are not what was
+// asked for.
+template <class Set> bool retuneCapture(CaptureTag& tag, int capture, uint32_t target, uint32_t& good, Set set) {
+    tag.moving();
+    if (set(target)) {
+        good = target;
+        tag.moved(capture);
+        return true;
+    }
+    if (good) { set(good); }
+    return false;
+}

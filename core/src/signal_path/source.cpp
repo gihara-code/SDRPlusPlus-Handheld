@@ -120,6 +120,11 @@ double SourceManager::deviceFrequency(double centerHz) const {
     return (tuneMode == TuningMode::NORMAL ? centerHz : ifFreq) + tuneOffset;
 }
 
+const char* SourceManager::takeWarning() {
+    if (selectedHandler == NULL || !selectedHandler->warningHandler) { return nullptr; }
+    return selectedHandler->warningHandler(selectedHandler->ctx);
+}
+
 void SourceManager::tuneCapture(double centerHz) {
     double deviceHz = deviceFrequency(centerHz);
     if (capture.id && capture.centerHz == centerHz && captureDeviceHz == deviceHz) { return; }

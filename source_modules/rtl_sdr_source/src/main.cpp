@@ -77,6 +77,7 @@ public:
         handler.stopHandler = stop;
         handler.tuneHandler = tune;
         handler.errorHandler = sourceError;
+        handler.warningHandler = takeWarning;
         handler.stream = &stream;
 
         strcpy(dbTxt, "--");
@@ -466,6 +467,7 @@ private:
         RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
         if (_this->running) { return; }
         _this->lastError.clear();
+        _this->warning = nullptr;
         if (!_this->openSelected()) {
             // Plugged in or plugged back since the last look?
             _this->refresh();
@@ -523,6 +525,14 @@ private:
         flog::info("RTLSDRSourceModule '{0}': Start!", _this->name);
     }
 
+    // Something that did not stop the reception, reported once.
+    static const char* takeWarning(void* ctx) {
+        RTLSDRSourceModule* _this = (RTLSDRSourceModule*)ctx;
+        const char* why = _this->warning;
+        _this->warning = nullptr;
+        return why;
+    }
+
     // nullptr while all is well: why the last start failed, or that the
     // running read ended by itself.
     static const char* sourceError(void* ctx) {
@@ -568,21 +578,32 @@ private:
         if (_this->running) {
             // The read goes on: the buffers that may still hold the old
             // frequency are marked unknown instead.
-            _this->captureTag.moving();
-            if (!_this->tuneDevice()) {
-                _this->lastError = "RTL-SDR REFUSED THE FREQUENCY";
-                flog::error("RTL-SDR could not tune {0} Hz", freq);
+            bool tuned = retuneCapture(_this->captureTag, capture, deviceHz(freq), _this->goodHz,
+                [_this](uint32_t hz) { return _this->setFrequency(hz); });
+            if (!tuned) {
+                _this->warning = "RTL-SDR REFUSED THE FREQUENCY";
+                flog::warn("RTL-SDR could not tune {0} Hz", freq);
                 return;
             }
-            _this->lastError.clear();
-            _this->captureTag.moved(capture);
         }
         flog::info("RTLSDRSourceModule '{0}': Tune: {1}!", _this->name, freq);
     }
 
+    // 0 for what no tuner can be asked: setFrequency refuses it.
+    static uint32_t deviceHz(double hz) {
+        if (!std::isfinite(hz) || hz <= 0.0 || hz > std::numeric_limits<uint32_t>::max()) { return 0; }
+        return (uint32_t)hz;
+    }
+
+    // For the start of a read, where a refused frequency is an error.
     bool tuneDevice() {
-        if (!std::isfinite(freq) || freq <= 0.0 || freq > std::numeric_limits<uint32_t>::max()) { return false; }
-        uint32_t target = (uint32_t)freq;
+        if (!setFrequency(deviceHz(freq))) { return false; }
+        goodHz = deviceHz(freq);
+        return true;
+    }
+
+    bool setFrequency(uint32_t target) {
+        if (!target) { return false; }
         for (int attempt = 0; attempt < 10; ++attempt) {
             if (rtlsdr_set_center_freq(openDev, target) == 0 && rtlsdr_get_center_freq(openDev) == target) { return true; }
         }
@@ -801,6 +822,8 @@ private:
     int gainId = 0;
     std::vector<int> gainList;
     std::string lastError;
+    const char* warning = nullptr;
+    uint32_t goodHz = 0;
 
     bool rtlAgc = false;
     bool tunerAgc = false;

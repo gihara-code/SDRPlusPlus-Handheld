@@ -333,6 +333,9 @@ void MainWindow::draw() {
             sourceError = why;
             setPlayState(false);
         }
+        else if (const char* warning = sigpath::sourceManager.takeWarning()) {
+            sourceError = warning; // shown the same way, without stopping
+        }
     }
 
     // Gamepad input and the Start long-press are handled in both frontends.

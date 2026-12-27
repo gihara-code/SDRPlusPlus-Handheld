@@ -22,6 +22,8 @@ public:
         // Optional: why the source is not delivering (a failed start, or a read
         // that ended by itself); nullptr when all is well.
         const char* (*errorHandler)(void* ctx) = nullptr;
+        // Optional: a problem that did not stop the source, returned once.
+        const char* (*warningHandler)(void* ctx) = nullptr;
     };
 
     using CaptureTuneHandler = void (*)(double frequency, int capture, void* ctx);
@@ -45,6 +47,7 @@ public:
     void stop();
     // The selected source's complaint, nullptr if none (or it does not report).
     const char* error();
+    const char* takeWarning();
     void tune(double freq);
     void setTuningOffset(double offset);
     void setTuningMode(TuningMode mode);

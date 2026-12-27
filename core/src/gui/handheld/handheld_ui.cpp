@@ -44,6 +44,8 @@ const char* MODE_NAMES[] = { "NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW
 
 // Scan widths for a custom range when the receiver is still on another mode.
 constexpr float SCAN_BANDWIDTHS[] = { 12500, 150000, 10000, 4600, 2800, 200, 2800, 48000 };
+// A scan with no usable spectrum for this long gives up.
+static constexpr double SCAN_NO_DATA_SECONDS = 3.0;
 
 const char* FREQUENCY_MANAGER = "Frequency Manager";
 
@@ -969,6 +971,7 @@ void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
     handheld::ScanSettings settings = scanSettings(scanBand, scanUsingPreset);
     settings.wrap = scanLegs.empty();
     scanMuteDeclined = false;
+    scanFrameAt = now;
     if (task == ScanTask::Seek) {
         scanner.seek(settings, from, direction, now);
         showToast(direction > 0 ? "SEEK UP" : "SEEK DOWN");
@@ -1087,7 +1090,14 @@ void HandheldUI::updateScanner() {
         int count = (int)scanReceiverBins.size();
         handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, tuning.centerHz,
             scanFineBins.data(), (int)scanFineBins.size() };
-        step = scanner.update(ImGui::GetTime(), spectrum);
+        scanFrameAt = ImGui::GetTime();
+        step = scanner.update(scanFrameAt, spectrum);
+    }
+    else if (ImGui::GetTime() - scanFrameAt > SCAN_NO_DATA_SECONDS) {
+        // A refused frequency, or a source that stopped delivering.
+        stopScanner(false);
+        showToast("SCAN STOPPED - NO DATA AT THIS FREQUENCY");
+        return;
     }
     if (!sweepBands.empty()) { collectSweepResults(); }
     executeScanStep(step);

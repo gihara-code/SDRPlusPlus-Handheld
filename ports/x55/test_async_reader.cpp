@@ -128,7 +128,26 @@ static void captureTag() {
     assert(tag.next() == 6);
 }
 
+// A refused frequency leaves the tuner where it was and its samples unknown.
+static void refusedFrequency() {
+    CaptureTag tag;
+    tag.reset(1);
+    uint32_t tuner = 100000000, good = 100000000;
+    auto set = [&](uint32_t hz) {
+        if (hz < 500000 || hz > 1700000000) { return false; }
+        tuner = hz;
+        return true;
+    };
+    assert(!retuneCapture(tag, 2, 100000, good, set));
+    assert(tuner == 100000000 && good == 100000000);
+    for (int i = 0; i <= CaptureTag::STALE; ++i) { assert(tag.next() == 0); }
+    assert(retuneCapture(tag, 3, 7100000, good, set) && tuner == 7100000 && good == 7100000);
+    for (int i = 0; i < CaptureTag::STALE; ++i) { assert(tag.next() == 0); }
+    assert(tag.next() == 3);
+}
+
 int main() {
+    refusedFrequency();
     captureTag();
     spontaneousEnd();
     gainIndex();
