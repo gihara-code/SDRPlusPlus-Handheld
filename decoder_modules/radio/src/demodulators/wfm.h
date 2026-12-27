@@ -176,18 +176,20 @@ namespace demod {
 
         static void fftRedraw(ImGui::WaterFall::FFTRedrawArgs args, void* ctx) {
             WFM* _this = (WFM*)ctx;
-            if (!_this->_rds || !_this->rdsOverlay || !_this->rdsDecode.piConfirmed()) { return; }
+            if (!_this->_rds || !_this->rdsOverlay) { return; }
 
             // Generate string depending on RDS mode
+            rds::RDSDecoder::Snapshot station = _this->rdsDecode.snapshot();
+            if (station.pi < 0) { return; }
             char buf[256];
-            if (_this->rdsDecode.PSNameValid() && _this->rdsDecode.radioTextValid()) {
-                sprintf(buf, "RDS: %s - %s", _this->rdsDecode.getPSName().c_str(), _this->rdsDecode.getRadioText().c_str());
+            if (!station.name.empty() && !station.radioText.empty()) {
+                sprintf(buf, "RDS: %s - %s", station.name.c_str(), station.radioText.c_str());
             }
-            else if (_this->rdsDecode.PSNameValid()) {
-                sprintf(buf, "RDS: %s", _this->rdsDecode.getPSName().c_str());
+            else if (!station.name.empty()) {
+                sprintf(buf, "RDS: %s", station.name.c_str());
             }
-            else if (_this->rdsDecode.radioTextValid()) {
-                sprintf(buf, "RDS: %s", _this->rdsDecode.getRadioText().c_str());
+            else if (!station.radioText.empty()) {
+                sprintf(buf, "RDS: %s", station.radioText.c_str());
             }
             else {
                 return;

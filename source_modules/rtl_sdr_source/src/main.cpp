@@ -470,8 +470,10 @@ private:
             config.acquire();
             std::string wanted = config.conf["device"];
             config.release();
+            double previousRate = _this->sampleRate;
             _this->selectByName(wanted);
-            core::setInputSampleRate(_this->sampleRate);
+            // Only on a change: it also resets the zoom of the display.
+            if (_this->sampleRate != previousRate) { core::setInputSampleRate(_this->sampleRate); }
             if (!_this->openSelected()) {
                 _this->lastError = _this->devCount ? "RTL-SDR IS BUSY OR CANNOT BE OPENED" : "NO RTL-SDR FOUND";
                 flog::error("Could not start RTL-SDR: {0}", _this->lastError);
@@ -714,8 +716,10 @@ private:
                     rtlsdr_set_tuner_gain_mode(_this->openDev, 0);
                 }
                 else {
-                    rtlsdr_set_tuner_gain_mode(_this->openDev, 1);
-                    rtlsdr_set_tuner_gain(_this->openDev, _this->gainList[_this->gainId]);
+                    if (!_this->gainList.empty()) {
+                        rtlsdr_set_tuner_gain_mode(_this->openDev, 1);
+                        rtlsdr_set_tuner_gain(_this->openDev, _this->gainList[_this->gainId]);
+                    }
                 }
             }
             if (_this->selectedDevName != "") {
