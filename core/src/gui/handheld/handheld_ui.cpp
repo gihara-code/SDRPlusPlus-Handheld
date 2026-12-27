@@ -42,6 +42,9 @@ constexpr int TUNING_STEP_COUNT = sizeof(TUNING_STEPS) / sizeof(TUNING_STEPS[0])
 
 const char* MODE_NAMES[] = { "NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW" };
 
+// Scan widths for a custom range when the receiver is still on another mode.
+constexpr float SCAN_BANDWIDTHS[] = { 12500, 150000, 10000, 4600, 2800, 200, 2800, 48000 };
+
 const char* FREQUENCY_MANAGER = "Frequency Manager";
 
 // Moves to the neighbouring entry of TUNING_STEPS, starting from the entry
@@ -301,8 +304,9 @@ void HandheldUI::processInput() {
     }
     migrateSettings();
     // The sink saves its mute state; undo a scanner mute left by a kill.
-    if (scanMuted && !scanner.running()) { setScanMute(false); }
+    if (scanMuted && !scanActive()) { setScanMute(false); }
     updateScanner();
+    updateScanAdjustment();
     updateRecording();
 
     if (screen == Screen::ControllerTest) {
@@ -433,6 +437,7 @@ void HandheldUI::setEnabled(bool value, bool persist) {
         screen = Screen::Main;
     }
     else {
+        if (screen == Screen::ScanAdjust) { restoreScanAdjustment(); }
         stopScanner();
         rememberBandFrequency();
         gui::waterfall.setFFTHeight(desktopFFTHeight);
@@ -471,7 +476,7 @@ void HandheldUI::toggleMute() {
         scanMuted = false;
         saveSetting("handheldScanMuted", false);
     }
-    scanMuteDeclined = scanner.running();
+    scanMuteDeclined = scanActive();
     showToast(muted ? "MUTED" : "AUDIO ON");
 }
 
@@ -553,7 +558,7 @@ void HandheldUI::updateAutoLevel() {
     }
     if (autoLevelStart < 0.0) { return; }
     // Wait for data from the new tuning; a sweep jumps around, so start over.
-    if (!gui::mainWindow.isPlaying() || scanner.running()) {
+    if (!gui::mainWindow.isPlaying() || scanActive()) {
         requestAutoLevel();
         return;
     }
@@ -901,9 +906,8 @@ void HandheldUI::updateReceiverState(float deltaTime) {
 // ---------------------------------------------------------------------------
 // Scanner
 
-handheld::ScanSettings HandheldUI::scanSettings() const {
+handheld::ScanSettings HandheldUI::scanSettings(int band, bool preset) const {
     handheld::ScanSettings settings;
-    int band = activeBand();
     if (band >= 0) {
         const handheld::Band& info = handheld::bands()[band];
         settings.grid = { info.minHz, info.maxHz, (double)info.stepHz, (double)info.gridOffsetHz };
@@ -911,7 +915,8 @@ handheld::ScanSettings HandheldUI::scanSettings() const {
     else {
         settings.grid = { std::min(scannerStart, scannerEnd), std::max(scannerStart, scannerEnd), scannerStep, 0.0 };
     }
-    settings.channelWidthHz = radio.available() ? radio.bandwidth() : settings.grid.stepHz;
+    if (preset) { settings.channelWidthHz = band >= 0 ? handheld::bands()[band].bandwidthHz : SCAN_BANDWIDTHS[scannerMode]; }
+    else { settings.channelWidthHz = radio.available() ? radio.bandwidth() : settings.grid.stepHz; }
     settings.thresholdDb = scannerThreshold;
     settings.settleSeconds = scannerSettleMs / 1000.0;
     settings.lingerSeconds = scannerLingerMs / 1000.0;
@@ -919,11 +924,12 @@ handheld::ScanSettings HandheldUI::scanSettings() const {
 }
 
 std::string HandheldUI::scanRangeName() const {
+    if (scanPreset != handheld::ScanPreset::CurrentBand) { return handheld::scanPresetName(scanPreset); }
     int band = activeBand();
     return band >= 0 ? handheld::bands()[band].shortName : "CUSTOM";
 }
 
-void HandheldUI::startScan(ScanTask task, int direction) {
+void HandheldUI::startScan(ScanTask task, int direction, bool preset) {
     if (!radio.available()) {
         showToast("NO RADIO VFO");
         return;
@@ -932,14 +938,41 @@ void HandheldUI::startScan(ScanTask task, int direction) {
         showToast("START THE RECEIVER FIRST");
         return;
     }
-    // Outside the bands the custom range brings its own mode; a seek keeps
-    // whatever is being listened to.
-    scanBand = activeBand();
-    if (scanBand < 0 && task != ScanTask::Seek) { radio.setMode(scannerMode); }
-    handheld::ScanSettings settings = scanSettings();
+    stopScanner(false);
     double from = gui::mainWindow.getTunedFrequency();
     double now = ImGui::GetTime();
+    scanUsingPreset = preset && scanPreset != handheld::ScanPreset::CurrentBand;
+    auto ranges = scanUsingPreset ? handheld::scanPresetBands(scanPreset) : std::vector<int>{};
+    if (ranges.empty()) { ranges.push_back(scanUsingPreset ? -1 : activeBand()); }
+    const auto& bands = handheld::bands();
+    scanBand = direction > 0 ? ranges.front() : ranges.back();
+    if (scanBand >= 0 && task != ScanTask::Sweep) {
+        if (direction < 0) { std::reverse(ranges.begin(), ranges.end()); }
+        for (int index : ranges) {
+            if (direction > 0 ? from <= bands[index].maxHz : from >= bands[index].minHz) {
+                scanBand = index;
+                break;
+            }
+        }
+        if (scanUsingPreset) {
+            const auto& band = bands[scanBand];
+            radio.setMode(band.mode);
+            radio.setBandwidth(band.bandwidthHz);
+            if (band.deemphasisUs >= 0) { radio.setDeemphasis(band.deemphasisUs); }
+            if (band.mode == RADIO_IFACE_MODE_WFM) { radio.setStereo(band.stereo && fmStereo); }
+            if (sourceControls.available()) {
+                int direct = band.hf && hfDirectSampling ? 2 : 0;
+                if (direct != sourceControls.directSampling()) { sourceControls.setDirectSampling(direct); }
+            }
+        }
+    }
+    else if (scanBand < 0 && task != ScanTask::Sweep && (scanUsingPreset || task != ScanTask::Seek)) {
+        radio.setMode(scannerMode);
+        if (scanUsingPreset) { radio.setBandwidth(SCAN_BANDWIDTHS[scannerMode]); }
+    }
+    handheld::ScanSettings settings = scanSettings(scanBand, scanUsingPreset);
     scanMuteDeclined = false;
+    scanGate = {};
     if (task == ScanTask::Seek) {
         scanner.seek(settings, from, direction, now);
         showToast(direction > 0 ? "SEEK UP" : "SEEK DOWN");
@@ -949,52 +982,88 @@ void HandheldUI::startScan(ScanTask task, int direction) {
         showToast("SCAN " + scanRangeName());
     }
     else if (task == ScanTask::Sweep) {
-        scanner.sweep(settings, from, now);
+        sweepBands = std::move(ranges);
+        sweepBand = 0;
+        sweepOrigin = from;
+        sweepDirectSampling = sourceControls.available() ? sourceControls.directSampling() : 0;
+        startSweepSegment();
         showToast("SWEEP " + scanRangeName());
     }
     setScanMute(true);
 }
 
+void HandheldUI::startSweepSegment() {
+    scanBand = sweepBands[sweepBand];
+    if (scanBand >= 0 && sourceControls.available()) {
+        int mode = handheld::bands()[scanBand].hf && hfDirectSampling ? 2 : 0;
+        if (mode != sourceControls.directSampling()) { sourceControls.setDirectSampling(mode); }
+    }
+    sweepCollected = 0;
+    scanGate = {};
+    scanner.sweep(scanSettings(scanBand, scanUsingPreset), sweepOrigin, ImGui::GetTime());
+}
+
+void HandheldUI::restoreSweepReception() {
+    if (sourceControls.available() && sourceControls.directSampling() != sweepDirectSampling) {
+        sourceControls.setDirectSampling(sweepDirectSampling);
+    }
+    gui::mainWindow.tuneTo(sweepOrigin);
+    sweepBands.clear();
+}
+
 void HandheldUI::stopScanner(bool announce) {
-    if (!scanner.running()) { return; }
+    if (!scanActive()) { return; }
+    scanMonitoring = false;
     ScanTask task = scanner.task();
     scanner.stop();
     setScanMute(false);
     // An interrupted seek or sweep returns to where it started; a scan
     // stays on whatever it was listening to.
-    if (task != ScanTask::Scan) { gui::mainWindow.tuneTo(scanner.startFrequency()); }
+    if (task == ScanTask::Sweep) { restoreSweepReception(); }
+    else if (task == ScanTask::Seek) { gui::mainWindow.tuneTo(scanner.startFrequency()); }
     if (announce) { showToast("SCAN STOPPED"); }
 }
 
 void HandheldUI::updateScanner() {
-    if (!scanner.running()) { return; }
+    if (!scanActive()) { return; }
     if (!gui::mainWindow.isPlaying() || !radio.available()) {
         stopScanner();
         return;
     }
+    if (scanMonitoring) {
+        updateScanMonitoring();
+        return;
+    }
     handheld::ScanEngine::Step step;
-    int width = 0;
-    uint64_t serial = 0;
-    float* levels = gui::waterfall.acquireScanFFT(width, serial);
-    if (levels) {
-        handheld::Spectrum spectrum;
-        spectrum.levels = levels;
-        spectrum.count = width;
-        spectrum.centerHz = gui::waterfall.getCenterFrequency();
-        spectrum.spanHz = gui::waterfall.getViewBandwidth();
-        spectrum.startHz = spectrum.centerHz + gui::waterfall.getViewOffset() - spectrum.spanHz / 2.0;
+    double center = gui::waterfall.getCenterFrequency();
+    double viewCenter = center + gui::waterfall.getViewOffset();
+    double half = gui::waterfall.getViewBandwidth() / 2.0;
+    double start = 0.0;
+    double span = 0.0;
+    if (gui::waterfall.copyScanBins(viewCenter - half, viewCenter + half, scanReceiverBins, start, span, scanReceiverSerial)) {
+        int count = (int)scanReceiverBins.size();
+        handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, center };
         // Without a fresh line of the current window there is no decision.
-        if (scanGate.accept(serial, spectrum.centerHz, spectrum.startHz, spectrum.spanHz, width)) {
+        if (scanGate.accept(scanReceiverSerial, center, start, span, count)) {
             step = scanner.update(ImGui::GetTime(), spectrum);
         }
-        gui::waterfall.releaseLatestFFT();
     }
+    if (!sweepBands.empty()) { collectSweepResults(); }
     executeScanStep(step);
 }
 
 void HandheldUI::executeScanStep(const handheld::ScanEngine::Step& step) {
     using Kind = handheld::ScanEngine::Command::Kind;
     using Event = handheld::ScanEngine::Event;
+    if (step.event == Event::SweepDone && !sweepBands.empty()) {
+        if (++sweepBand < sweepBands.size()) { startSweepSegment(); }
+        else {
+            restoreSweepReception();
+            setScanMute(false);
+            showToast("SWEEP COMPLETE - OPEN RESULTS");
+        }
+        return;
+    }
     double frequency = step.command.frequencyHz;
     if (step.command.kind == Kind::TuneCenter) {
         // The whole next window becomes visible to the FFT.
@@ -1006,7 +1075,6 @@ void HandheldUI::executeScanStep(const handheld::ScanEngine::Step& step) {
 
     if (step.event == Event::Found) { showToast("STATION " + widgets::formatFrequency(frequency)); }
     else if (step.event == Event::NotFound) { showToast("NO STATION FOUND"); }
-    else if (step.event == Event::SweepDone) { saveSweepResults(); }
     // Audio only on a station.
     setScanMute(scanner.running() && !scanner.holding());
 }
@@ -1026,46 +1094,33 @@ void HandheldUI::setScanMute(bool mute) {
     }
 }
 
-void HandheldUI::saveSweepResults() {
-    const std::vector<handheld::Detection>& found = scanner.found();
-    // An empty sweep (antenna unplugged, band closed) keeps the last results.
-    if (found.empty()) {
-        showToast("SWEEP: NO STATIONS FOUND");
-        return;
+void HandheldUI::collectSweepResults() {
+    const auto& found = scanner.found();
+    if (sweepCollected == found.size()) { return; }
+    const handheld::Band* band = scanBand >= 0 ? &handheld::bands()[scanBand] : nullptr;
+    for (; sweepCollected < found.size(); ++sweepCollected) {
+        const auto& station = found[sweepCollected];
+        auto [it, added] = scanResults.try_emplace(std::llround(station.frequencyHz));
+        ScanResult& result = it->second;
+        result.snr = station.snrDb;
+        if (!added) { continue; }
+        result.band = scanBand;
+        result.mode = band ? (scanUsingPreset ? band->mode : radio.mode()) : scannerMode;
+        result.bandwidth = scanUsingPreset ? (band ? (float)band->bandwidthHz : SCAN_BANDWIDTHS[scannerMode]) : radio.bandwidth();
+        result.deemphasis = band ? band->deemphasisUs : -1;
+        result.stereo = result.mode == RADIO_IFACE_MODE_WFM && (!band || band->stereo) && fmStereo;
+        result.hf = band ? band->hf : station.frequencyHz < 30000000.0;
     }
-    if (!core::modComManager.interfaceExists(FREQUENCY_MANAGER)) {
-        showToast("FREQUENCY MANAGER NOT AVAILABLE");
-        return;
-    }
-    std::string prefix = scanBand >= 0 ? handheld::bands()[scanBand].shortName : "Scan";
-    std::string list = scanBand >= 0 ? "Scan " + prefix : "Scan custom";
-
-    // A new sweep replaces the previous results for the same band.
-    refreshBookmarks();
-    for (FrequencyManagerBookmark bookmark : bookmarks) {
-        if (bookmark.listName == list) {
-            core::modComManager.callInterface(FREQUENCY_MANAGER, FREQUENCY_MANAGER_IFACE_REMOVE_BOOKMARK, &bookmark, nullptr);
-        }
-    }
-    for (const handheld::Detection& station : found) {
-        FrequencyManagerBookmark bookmark;
-        bookmark.listName = list;
-        bookmark.name = memoryName(prefix, station.frequencyHz);
-        bookmark.frequency = station.frequencyHz;
-        bookmark.bandwidth = radio.bandwidth();
-        bookmark.mode = radio.mode();
-        core::modComManager.callInterface(FREQUENCY_MANAGER, FREQUENCY_MANAGER_IFACE_ADD_BOOKMARK, &bookmark, nullptr);
-    }
-    refreshBookmarks();
-    memoriesList = list;
-    showToast(formatText("SWEEP: %d STATIONS IN MEMORIES (%s)", (int)found.size(), list.c_str()));
 }
 
 std::string HandheldUI::scanStatus() const {
+    if (scanMonitoring) { return "MONITOR"; }
     switch (scanner.task()) {
         case ScanTask::Seek: return "SEEK";
         case ScanTask::Scan: return scanner.isPaused() ? "PAUSE" : (scanner.holding() ? "HOLD" : "SCAN");
-        case ScanTask::Sweep: return formatText("SWEEP %d%%", (int)(scanner.progress() * 100.0f));
+        case ScanTask::Sweep: return formatText("SWEEP %d%%",
+            sweepBands.empty() ? (int)(scanner.progress() * 100.0f) :
+                (int)((sweepBand + scanner.progress()) * 100.0f / sweepBands.size()));
         default: return "";
     }
 }
@@ -1148,6 +1203,7 @@ int& HandheldUI::selection() {
 }
 
 void HandheldUI::openScreen(Screen next, bool forward) {
+    if (screen == Screen::ScanAdjust && next != screen) { restoreScanAdjustment(); }
     if (forward && next != screen) {
         backTargets[(size_t)next] = screen;
         selections[(size_t)next] = 0;
@@ -1191,8 +1247,17 @@ bool HandheldUI::handleScreenKeys() {
             showToast("REMOVED " + removed.name);
         }
     }
-    else if (screen == Screen::Scanner) {
-        if (input.pressed(Action::Alt)) { saveCurrentAsBookmark("Scan"); }
+    else if (screen == Screen::ScanResults) {
+        int row = selection() - 1; // first row is the ordering control
+        if (row >= 0 && row < (int)scanResultRows.size()) {
+            long long frequency = scanResultRows[row];
+            if (input.pressed(Action::Alt)) { saveScanResult(frequency); }
+            else if (input.pressed(Action::Favorite)) {
+                scanActionFrequency = frequency;
+                openScreen(Screen::ScanResultActions);
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -1236,6 +1301,10 @@ HandheldUI::Panel HandheldUI::buildPanel() {
         case Screen::Radio: return radioPanel("RADIO");
         case Screen::Memories: return memoriesPanel();
         case Screen::Scanner: return scannerPanel();
+        case Screen::ScanResults: return scanResultsPanel();
+        case Screen::ScanResultActions: return scanResultActionsPanel();
+        case Screen::ScanAdvanced: return scanAdvancedPanel();
+        case Screen::ScanAdjust: return scanAdjustPanel();
         case Screen::Source: return sourcePanel();
         case Screen::Audio: return audioPanel();
         case Screen::Display: return displayPanel();
@@ -1411,13 +1480,29 @@ HandheldUI::Panel HandheldUI::memoriesPanel() {
 HandheldUI::Panel HandheldUI::scannerPanel() {
     Panel panel;
     panel.title = "SCANNER";
+    panel.items.push_back({ "Profile", scanRangeName(), [this](int direction) {
+        int count = (int)handheld::ScanPreset::Count;
+        scanPreset = (handheld::ScanPreset)(((int)scanPreset + direction + count) % count);
+    }, {} });
+    panel.items.push_back({ scanActive() ? "Stop scanner" : "Sweep range", scanStatus(), {}, [this]() {
+        if (scanActive()) { stopScanner(); }
+        else { startScan(ScanTask::Sweep, 1, true); }
+    } });
+    panel.items.push_back({ "Seek next", "", {}, [this]() { startScan(ScanTask::Seek, 1, true); } });
+    size_t visible = std::count_if(scanResults.begin(), scanResults.end(), [](const auto& result) { return !result.second.ignored; });
+    panel.items.push_back({ "Temporary results", std::to_string(visible), {}, [this]() { openScreen(Screen::ScanResults); }, true });
+    panel.items.push_back({ "Advanced", "", {}, [this]() { openScreen(Screen::ScanAdvanced); }, true });
+    panel.hints = widgets::panelHints(true);
+    return panel;
+}
+
+HandheldUI::Panel HandheldUI::scanAdvancedPanel() {
+    Panel panel;
+    panel.title = "SCANNER SETTINGS";
     ScanTask task = scanner.task();
-    // Rows keep their places whether or not a task runs.
-    panel.items.push_back({ "Status", scanner.running() ? scanStatus() : "IDLE", {}, [this]() { stopScanner(); } });
-    panel.items.push_back({ "Seek up", "", {}, [this]() { startScan(ScanTask::Seek, 1); } });
-    panel.items.push_back({ "Seek down", "", {}, [this]() { startScan(ScanTask::Seek, -1); } });
-    panel.items.push_back({ "Scan", task == ScanTask::Scan ? (scanner.isPaused() ? "RESUME" : "PAUSE") : "START", {}, [this]() {
-        if (scanner.task() != ScanTask::Scan) { startScan(ScanTask::Scan); }
+    panel.items.push_back({ "Seek previous", "", {}, [this]() { startScan(ScanTask::Seek, -1, true); } });
+    panel.items.push_back({ "Continuous scan", task == ScanTask::Scan ? (scanner.isPaused() ? "RESUME" : "PAUSE") : "START", {}, [this]() {
+        if (scanner.task() != ScanTask::Scan) { startScan(ScanTask::Scan, 1, true); }
         else if (scanner.isPaused()) {
             scanner.resume();
             showToast("SCAN RESUMED");
@@ -1427,13 +1512,8 @@ HandheldUI::Panel HandheldUI::scannerPanel() {
             showToast("SCAN PAUSED");
         }
     } });
-    panel.items.push_back({ "Sweep to memories", task == ScanTask::Sweep ? "STOP" : "START", {}, [this]() {
-        if (scanner.task() == ScanTask::Sweep) { stopScanner(); }
-        else { startScan(ScanTask::Sweep); }
-    } });
-    panel.items.push_back({ "Range", scanRangeName(), {}, {} });
-    if (activeBand() < 0) {
-        // Outside the bands the scanner covers a range of its own.
+    if (scanPreset == handheld::ScanPreset::Custom ||
+        (scanPreset == handheld::ScanPreset::CurrentBand && activeBand() < 0)) {
         panel.items.push_back({ "Start", widgets::formatFrequency(scannerStart), [this](int direction) {
             scannerStart = std::max(0.0, scannerStart + direction * scannerStep);
             saveSetting("handheldScannerStart", scannerStart);
@@ -1468,7 +1548,7 @@ HandheldUI::Panel HandheldUI::scannerPanel() {
         scannerLingerMs = std::clamp(scannerLingerMs + direction * 500, 0, 30000);
         saveSetting("handheldScannerLingerMs", scannerLingerMs);
     }, {} });
-    panel.hints = { { "A", "SELECT" }, { "X", "SAVE STATION" }, { "B", "BACK" }, { "START", "CLOSE" } };
+    panel.hints = widgets::panelHints(true);
     return panel;
 }
 
@@ -1742,14 +1822,14 @@ std::vector<widgets::Hint> HandheldUI::mainHints() const {
     std::string filter = buttonLabel(Function::Filter);
     if (!handheldOnly) {
         std::vector<widgets::Hint> hints = { { menu, "MENU" }, { quick, "QUICK" } };
-        hints.push_back(scanner.running() ? widgets::Hint{ back, "STOP" } : widgets::Hint{ back + "+UP/DN", "SEEK" });
+        hints.push_back(scanActive() ? widgets::Hint{ back, "STOP" } : widgets::Hint{ back + "+UP/DN", "SEEK" });
         hints.insert(hints.end(), { { memories, "MEMORIES" }, { filter, "FILTER" }, { "L1 L2", "VOLUME" }, { "HOLD " + menu, "DESKTOP" } });
         return hints;
     }
     std::string mouse = buttonLabel(Function::Mouse);
     if (input.mouseModeActive()) { return { { "R-STICK", "MOVE" }, { quick, "CLICK" }, { mouse + " / " + back, "MOUSE OFF" } }; }
     std::vector<widgets::Hint> hints = { { menu, "MENU" }, { quick, "QUICK" } };
-    hints.push_back(scanner.running() ? widgets::Hint{ back, "STOP" }
+    hints.push_back(scanActive() ? widgets::Hint{ back, "STOP" }
         : widgets::Hint{ buttonLabel(Function::SeekUp) + " " + buttonLabel(Function::SeekDown), "SEEK" });
     handheld::Chord record = input.controls().shortcuts[(int)handheld::Shortcut::Record];
     if (record.assigned()) {
@@ -1910,7 +1990,7 @@ void HandheldUI::drawTopBar(const widgets::Layout& layout, ImVec2 min, ImVec2 ma
     // bar does not flicker between layouts.
     bool playing = gui::mainWindow.isPlaying();
     std::string state = playing ? "RX" : "STOPPED";
-    std::string status = scanner.running() ? scanStatus() : "";
+    std::string status = scanStatus();
     float leftWidth = layout.px(12.0f) + widgets::textSize(text, mode).x + layout.px(36.0f) +
         widgets::textSize(text, state).x + layout.px(16.0f);
     if (showFrequency) { leftWidth += widgets::textSize(text, frequency).x + layout.px(16.0f); }

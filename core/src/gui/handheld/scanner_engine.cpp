@@ -19,6 +19,32 @@ int binIndex(const Spectrum& spectrum, double frequency) {
 
 }
 
+const char* scanPresetName(ScanPreset preset) {
+    switch (preset) {
+        case ScanPreset::FM: return "FM Broadcast";
+        case ScanPreset::Shortwave: return "Shortwave AM";
+        case ScanPreset::ShortwaveSSB: return "Shortwave SSB";
+        case ScanPreset::Air: return "Airband";
+        case ScanPreset::Marine: return "Marine VHF";
+        case ScanPreset::Custom: return "Custom";
+        default: return "Current band";
+    }
+}
+
+std::vector<int> scanPresetBands(ScanPreset preset) {
+    const char* group = scanPresetName(preset);
+    if (preset == ScanPreset::Shortwave) { group = "Shortwave"; }
+    if (preset == ScanPreset::ShortwaveSSB) { group = "Ham SSB"; }
+    const auto& all = bands();
+    std::vector<int> result;
+    for (int index = 0; index < (int)all.size(); ++index) {
+        const Band& band = all[index];
+        if (band.group == group && (preset != ScanPreset::ShortwaveSSB || band.hf)) { result.push_back(index); }
+    }
+    std::sort(result.begin(), result.end(), [&](int a, int b) { return all[a].minHz < all[b].minHz; });
+    return result;
+}
+
 float noiseFloor(const Spectrum& spectrum, double fromHz, double toHz) {
     if (!spectrum.valid()) { return MISSING; }
     int low = std::clamp(binIndex(spectrum, std::min(fromHz, toHz)), 0, spectrum.count - 1);
@@ -27,6 +53,28 @@ float noiseFloor(const Spectrum& spectrum, double fromHz, double toHz) {
     auto quarter = bins.begin() + bins.size() / 4;
     std::nth_element(bins.begin(), quarter, bins.end());
     return *quarter;
+}
+
+double occupiedScanBandwidth(const Spectrum& spectrum, double frequencyHz, double bandwidthHz) {
+    if (!spectrum.valid() || bandwidthHz < 6.0 * spectrum.binHz()) { return 0.0; }
+    double half = bandwidthHz / 2.0;
+    if (frequencyHz - bandwidthHz < spectrum.startHz || frequencyHz + bandwidthHz >= spectrum.endHz()) { return 0.0; }
+    float noise = std::min(noiseFloor(spectrum, frequencyHz - bandwidthHz, frequencyHz - half),
+        noiseFloor(spectrum, frequencyHz + half, frequencyHz + bandwidthHz));
+    float peak = channelLevel(spectrum, frequencyHz, bandwidthHz);
+    if (noise <= BLANK_DB || peak - noise < 10.0f) { return 0.0; }
+    float threshold = std::max(noise + 6.0f, peak - 30.0f);
+    int first = binIndex(spectrum, frequencyHz - half);
+    int last = binIndex(spectrum, frequencyHz + half);
+    double radius = 0.0;
+    for (int i = first; i <= last; ++i) {
+        if (spectrum.levels[i] < threshold) { continue; }
+        double binCenter = spectrum.startHz + (i + 0.5) * spectrum.binHz();
+        radius = std::max(radius, std::abs(binCenter - frequencyHz));
+    }
+    // Include guard bins so the suggested passband leaves room for fading
+    // sidebands and for a carrier between FFT bins.
+    return 2.0 * (radius + 2.0 * spectrum.binHz());
 }
 
 float channelLevel(const Spectrum& spectrum, double frequencyHz, double widthHz) {
@@ -145,11 +193,15 @@ ScanEngine::Step ScanEngine::update(double now, const Spectrum& spectrum) {
     if (paused && !parked) { return {}; }
 
     if (parked) {
+        if (paused) { return {}; }
         double margin = spectrum.spanHz * EDGE_MARGIN;
         trackNoise(noiseFloor(spectrum, spectrum.startHz + margin, spectrum.endHz() - margin));
         float level = channelLevel(spectrum, parkedAt, measureWidth(spectrum));
         // A little hysteresis, so a fading station is not left too early.
-        if (paused || level - noise >= config.thresholdDb - 3.0f) { lastSignal = now; }
+        if (level - noise >= config.thresholdDb - 3.0f) {
+            lastSignal = now;
+            return {};
+        }
         if (now - lastSignal < config.lingerSeconds) { return {}; }
         parked = false;
         cursor = parkedAt;

@@ -10,6 +10,13 @@
 
 namespace handheld {
 
+enum class ScanPreset { CurrentBand, FM, Shortwave, ShortwaveSSB, Air, Marine, Custom, Count };
+
+const char* scanPresetName(ScanPreset preset);
+// Indices into bands(), in frequency order. CurrentBand and Custom are
+// resolved by the caller using the receiver state and the saved range.
+std::vector<int> scanPresetBands(ScanPreset preset);
+
 // The latest FFT line as shown by the waterfall: `count` levels in dB spread
 // evenly over [startHz, startHz + spanHz). centerHz is the tuner frequency,
 // where RTL-SDR dongles show a DC spike.
@@ -64,6 +71,10 @@ struct Detection {
     double frequencyHz;
     float snrDb; // above the noise floor
 };
+
+// Estimate occupied bandwidth around the tuned frequency, using the same
+// spectrum as the scanner. Zero means there is too little evidence to narrow.
+double occupiedScanBandwidth(const Spectrum& spectrum, double frequencyHz, double bandwidthHz);
 
 // Level that a quarter of the bins between fromHz and toHz stay below. A
 // low percentile rather than the median keeps the estimate on the noise even

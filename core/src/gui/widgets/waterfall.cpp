@@ -920,7 +920,6 @@ namespace ImGui {
         }
 
         if (latestFFT != NULL && fftLines != 0) {
-            scanFFT.assign(latestFFT, latestFFT + dataWidth);
             scanSerial++;
         }
 
@@ -1226,15 +1225,25 @@ namespace ImGui {
         return latestFFT;
     }
 
-    float* WaterFall::acquireScanFFT(int& width, uint64_t& serial) {
-        latestFFTMtx.lock();
-        if (scanFFT.empty()) {
-            latestFFTMtx.unlock();
-            return NULL;
+    bool WaterFall::copyScanBins(double lowHz, double highHz, std::vector<float>& bins,
+        double& startHz, double& spanHz, uint64_t& serial) {
+        std::unique_lock<std::recursive_mutex> lock(buf_mtx, std::try_to_lock);
+        if (!lock || !rawFFTs || fftLines <= 0 || rawFFTSize <= 0 || wholeBandwidth <= 0 || serial == scanSerial) {
+            return false;
         }
-        width = scanFFT.size();
+        double binHz = wholeBandwidth / rawFFTSize;
+        double firstHz = centerFreq - wholeBandwidth / 2.0;
+        double low = std::max(lowHz, firstHz);
+        double high = std::min(highHz, firstHz + wholeBandwidth);
+        if (low >= high) { return false; }
+        int first = (int)std::floor((low - firstHz) / binHz);
+        int last = std::min(rawFFTSize - 1, (int)std::floor((high - firstHz) / binHz));
+        const float* raw = waterfallVisible ? &rawFFTs[currentFFTLine * rawFFTSize] : rawFFTs;
+        bins.assign(raw + first, raw + last + 1);
+        startHz = firstHz + first * binHz;
+        spanHz = (last - first + 1) * binHz;
         serial = scanSerial;
-        return scanFFT.data();
+        return true;
     }
 
     void WaterFall::releaseLatestFFT() {

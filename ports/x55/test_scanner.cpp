@@ -1,5 +1,6 @@
 #include <gui/handheld/bands.h>
 #include <gui/handheld/scanner_engine.h>
+#include <interfaces/radio.h>
 
 #include <algorithm>
 #include <cassert>
@@ -226,6 +227,62 @@ void testSweep() {
     assert(found.size() == 2 && near(found[0], 27.065e6) && near(found[1], 27.355e6));
 }
 
+void testPresets() {
+    using handheld::ScanPreset;
+    const auto& bands = handheld::bands();
+    for (const auto& [preset, mode] : {
+             std::pair{ ScanPreset::FM, (int)RADIO_IFACE_MODE_WFM },
+             std::pair{ ScanPreset::Air, (int)RADIO_IFACE_MODE_AM },
+             std::pair{ ScanPreset::Marine, (int)RADIO_IFACE_MODE_NFM } }) {
+        auto ranges = handheld::scanPresetBands(preset);
+        assert(ranges.size() == 1 && bands[ranges.front()].mode == mode);
+    }
+    for (ScanPreset preset : { ScanPreset::Shortwave, ScanPreset::ShortwaveSSB }) {
+        auto ranges = handheld::scanPresetBands(preset);
+        assert(ranges.size() > 1);
+        double last = 0.0;
+        for (int index : ranges) {
+            const auto& band = bands[index];
+            assert(band.hf && band.minHz > last && band.stepHz > 0 && band.bandwidthHz > 0);
+            if (preset == ScanPreset::Shortwave) { assert(band.mode == RADIO_IFACE_MODE_AM); }
+            else { assert(band.mode == RADIO_IFACE_MODE_USB || band.mode == RADIO_IFACE_MODE_LSB); }
+            last = band.maxHz;
+        }
+    }
+    assert(handheld::scanPresetBands(ScanPreset::CurrentBand).empty());
+    assert(handheld::scanPresetBands(ScanPreset::Custom).empty());
+}
+
+void testReceptionEstimate() {
+    Receiver rx;
+    rx.dcSpike = false;
+    rx.span = 200e3;
+    rx.center = 6e6;
+    rx.stations = { { rx.center, -55.0f, 2e3 } };
+    double occupied = handheld::occupiedScanBandwidth(rx.spectrum(), rx.center, 7e3);
+    assert(occupied >= 4e3 && occupied < 5.5e3);
+    rx.stations[0].on = false;
+    assert(handheld::occupiedScanBandwidth(rx.spectrum(), rx.center, 7e3) == 0.0);
+    rx.bins = 64;
+    assert(handheld::occupiedScanBandwidth(rx.spectrum(), rx.center, 7e3) == 0.0);
+}
+
+void testHoldWithZeroLinger() {
+    Receiver rx;
+    rx.center = rx.vfo = 88.1e6;
+    rx.stations = { { 89.1e6, -50.0f, 90e3 } };
+    ScanSettings fm = settingsFor("FM");
+    fm.lingerSeconds = 0.0;
+    ScanEngine engine;
+    engine.scan(fm, rx.vfo, rx.now);
+    assert(rx.run(engine) == ScanEngine::Event::Found);
+    assert(engine.holding());
+    engine.pause();
+    rx.now += fm.settleSeconds + 1.0;
+    assert(engine.update(rx.now, rx.spectrum()).command.kind == ScanEngine::Command::Kind::None);
+    assert(engine.holding());
+}
+
 void testScan() {
     Receiver rx;
     rx.stations = { { 89.1e6, -50.0f, 90e3 }, { 95.3e6, -60.0f, 90e3 } };
@@ -306,6 +363,9 @@ int main() {
     testDetection();
     testSeek();
     testSweep();
+    testPresets();
+    testReceptionEstimate();
+    testHoldWithZeroLinger();
     testScan();
     testStalledReceiver();
     std::puts("PASS: scanner seek, sweep and scan on simulated FM, shortwave and PX bands");

@@ -14,6 +14,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,10 @@ private:
         Radio,
         Memories,
         Scanner,
+        ScanResults,
+        ScanResultActions,
+        ScanAdvanced,
+        ScanAdjust,
         Source,
         Audio,
         Display,
@@ -136,13 +141,23 @@ private:
 
     // Scanner: seek, scan and band sweep run in the background, whatever
     // screen is open, and show their state in the top bar.
-    handheld::ScanSettings scanSettings() const;
+    handheld::ScanSettings scanSettings(int band, bool preset) const;
     std::string scanRangeName() const;
-    void startScan(handheld::ScanEngine::Task task, int direction = 1);
+    void startScan(handheld::ScanEngine::Task task, int direction = 1, bool preset = false);
+    void startSweepSegment();
     void stopScanner(bool announce = true);
+    bool scanActive() const { return scanner.running() || scanMonitoring; }
     void updateScanner();
     void executeScanStep(const handheld::ScanEngine::Step& step);
-    void saveSweepResults();
+    void restoreSweepReception();
+    void collectSweepResults();
+    void listenToScanResult(long long frequency, bool monitoring = false);
+    void saveScanResult(long long frequency);
+    void updateScanMonitoring();
+    void startScanMonitoring();
+    void startScanAdjustment(long long frequency);
+    void updateScanAdjustment();
+    void restoreScanAdjustment();
     // Silence the noise between stations while the scanner moves.
     void setScanMute(bool mute);
     std::string scanStatus() const;
@@ -169,6 +184,10 @@ private:
     Panel radioPanel(const char* title);
     Panel memoriesPanel();
     Panel scannerPanel();
+    Panel scanResultsPanel();
+    Panel scanResultActionsPanel();
+    Panel scanAdvancedPanel();
+    Panel scanAdjustPanel();
     Panel sourcePanel();
     Panel audioPanel();
     Panel displayPanel();
@@ -318,6 +337,9 @@ private:
 
     handheld::ScanEngine scanner;
     handheld::FrameGate scanGate;
+    std::vector<float> scanReceiverBins;
+    uint64_t scanReceiverSerial = 0;
+    handheld::ScanPreset scanPreset = handheld::ScanPreset::CurrentBand;
     // Range used when the tuned frequency is outside every band.
     double scannerStart = 88000000.0;
     double scannerEnd = 108000000.0;
@@ -326,8 +348,50 @@ private:
     int scannerSettleMs = 250;
     int scannerLingerMs = 2000;
     float scannerThreshold = 10.0f;
-    // Band the running task covers, for naming swept memories.
+    // The running sweep visits one band at a time and restores the receiver.
     int scanBand = -1;
+    std::vector<int> sweepBands;
+    size_t sweepBand = 0;
+    size_t sweepCollected = 0;
+    double sweepOrigin = 0.0;
+    int sweepDirectSampling = 0;
+    bool scanUsingPreset = false;
+    struct ScanResult {
+        int band = -1;
+        int mode = 0;
+        float bandwidth = 0.0f;
+        float snr = 0.0f;
+        int deemphasis = -1;
+        bool stereo = false;
+        bool hf = false;
+        bool saved = false;
+        bool ignored = false;
+        std::string name;
+    };
+    std::map<long long, ScanResult> scanResults;
+    std::vector<long long> scanResultRows;
+    bool scanSortBySignal = false;
+    std::optional<long long> scanListening;
+    std::optional<long long> scanActionFrequency;
+    bool scanMonitoring = false;
+    double scanMonitorNext = 0.0;
+
+    struct ScanAdjustment {
+        float bandwidth = 0.0f;
+        bool stereo = false;
+    };
+    ScanAdjustment scanOriginal;
+    ScanAdjustment scanSuggested;
+    handheld::FrameGate scanAdjustGate;
+    double scanAdjustAfter = 0.0;
+    double scanAdjustDeadline = 0.0;
+    int scanAdjustFrames = 0;
+    double scanOccupiedMax = 0.0;
+    int scanWeakFrames = 0;
+    std::vector<float> scanAdjustBins;
+    uint64_t scanAdjustSerial = 0;
+    bool scanAdjustMeasuring = false;
+    bool scanAdjustPreview = false;
     // The scanner muted the audio; saved, so a kill does not leave it muted.
     bool scanMuted = false;
     // Muting was toggled by hand during the current task.
