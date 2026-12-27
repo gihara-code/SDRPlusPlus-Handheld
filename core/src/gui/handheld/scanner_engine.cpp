@@ -113,6 +113,31 @@ std::vector<Detection> detectStations(const Spectrum& spectrum, const ChannelGri
             stations.push_back({ frequency, here - noiseDb });
         }
     }
+
+    // The level decides on the coarse line; for steps narrower than a few of its
+    // points (AM shortwave, SSB, CW) the full one says which channel it is.
+    if (spectrum.fine && spectrum.fineCount > spectrum.count && step < 4.0 * spectrum.binHz()) {
+        double fineHz = spectrum.spanHz / spectrum.fineCount;
+        double reach = measureWidthHz * 0.5 + spectrum.binHz();
+        for (Detection& station : stations) {
+            int first = std::max(0, (int)std::floor((station.frequencyHz - reach - spectrum.startHz) / fineHz));
+            int last = std::min(spectrum.fineCount - 1, (int)std::floor((station.frequencyHz + reach - spectrum.startHz) / fineHz));
+            float best = MISSING;
+            double peak = station.frequencyHz;
+            for (int i = first; i <= last; ++i) {
+                double frequency = spectrum.startHz + (i + 0.5) * fineHz;
+                if (std::abs(frequency - spectrum.centerHz) < dcGuardHz || spectrum.fine[i] <= best) { continue; }
+                best = spectrum.fine[i];
+                peak = frequency;
+            }
+            double channel = stepFrequency(peak - step * 0.5, step, grid.offsetHz, 1);
+            if (channel >= low - tolerance && channel <= high + tolerance) { station.frequencyHz = channel; }
+        }
+        // Neighbouring channels may have led to the same peak.
+        stations.erase(std::unique(stations.begin(), stations.end(), [&](const Detection& a, const Detection& b) {
+            return std::abs(a.frequencyHz - b.frequencyHz) < step * 0.5;
+        }), stations.end());
+    }
     return stations;
 }
 

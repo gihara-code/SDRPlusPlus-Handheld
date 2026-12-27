@@ -26,6 +26,10 @@ struct Spectrum {
     double startHz = 0.0;
     double spanHz = 0.0;
     double centerHz = 0.0;
+    // Optional: the same stretch at full resolution, to place a station that a
+    // step narrower than the points of `levels` cannot tell apart.
+    const float* fine = nullptr;
+    int fineCount = 0;
 
     double binHz() const { return spanHz / count; }
     double endHz() const { return startHz + spanHz; }

@@ -1048,9 +1048,10 @@ void HandheldUI::updateScanner() {
     double start = 0.0;
     double span = 0.0;
     if (gui::waterfall.copyScanBins(tuning.id, tuning.centerHz, viewCenter - half, viewCenter + half,
-            scanReceiverBins, start, span, scanReceiverSerial)) {
+            scanReceiverBins, start, span, scanReceiverSerial, SCAN_POINTS, &scanFineBins)) {
         int count = (int)scanReceiverBins.size();
-        handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, tuning.centerHz };
+        handheld::Spectrum spectrum{ scanReceiverBins.data(), count, start, span, tuning.centerHz,
+            scanFineBins.data(), (int)scanFineBins.size() };
         step = scanner.update(ImGui::GetTime(), spectrum);
     }
     if (!sweepBands.empty()) { collectSweepResults(); }

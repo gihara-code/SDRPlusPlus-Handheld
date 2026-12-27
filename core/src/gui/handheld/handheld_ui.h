@@ -337,6 +337,7 @@ private:
 
     handheld::ScanEngine scanner;
     std::vector<float> scanReceiverBins;
+    std::vector<float> scanFineBins;
     uint64_t scanReceiverSerial = 0;
     handheld::ScanPreset scanPreset = handheld::ScanPreset::CurrentBand;
     // Range used when the tuned frequency is outside every band.

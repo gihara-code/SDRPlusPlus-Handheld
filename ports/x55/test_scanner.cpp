@@ -1,5 +1,6 @@
 #include <gui/handheld/bands.h>
 #include <gui/handheld/scanner_engine.h>
+#include <gui/widgets/scan_bins.h>
 #include <interfaces/radio.h>
 #include <dsp/buffer/spectrum_framer.h>
 #include <dsp/spectrum_frame.h>
@@ -9,6 +10,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <vector>
 
 using handheld::ChannelGrid;
@@ -419,7 +421,61 @@ static void testRetuneWithDelayedFFT() {
     std::puts("PASS: scanner rejects a delayed FFT after retuning and finds the fresh carrier");
 }
 
+// Pure noise must give no station, whatever the FFT size per point: the raw
+// bins did (about one channel in three); a carrier must still be found.
+static void noiseIsNotAStation() {
+    std::mt19937 rng(1);
+    std::exponential_distribution<float> power(1.0f);
+    const int raw = 8192;
+    for (double rate : { 2.4e6, 1.024e6 }) {
+        const double center = 9.6e6;
+        std::vector<float> frame(raw), bins;
+        for (float& v : frame) { v = 10.0f * std::log10(power(rng)) - 90.0f; }
+        const double carrier = center + 100e3;
+        for (bool withCarrier : { false, true }) {
+            if (withCarrier) { frame[(int)((carrier - center + rate / 2.0) / (rate / raw))] = -60.0f; }
+            int firstBin = 0;
+            int group = poolScanBins(frame.data(), raw, 0, raw - 1, SCAN_POINTS, bins, firstBin);
+            assert(group == 8 && firstBin == 0 && bins.size() == (size_t)SCAN_POINTS);
+            Spectrum spectrum{ bins.data(), (int)bins.size(), center - rate / 2.0, rate, center };
+            handheld::ChannelGrid grid{ center - rate, center + rate, 5e3, 0.0 };
+            double from = center - rate * 0.4, to = center + rate * 0.4;
+            float noise = handheld::noiseFloor(spectrum, from, to);
+            auto found = handheld::detectStations(spectrum, grid, std::max(2.5e3, 2.0 * spectrum.binHz()), noise,
+                10.0f, from, to, 2000.0);
+            if (!withCarrier) { assert(found.empty()); }
+            else { assert(found.size() == 1 && std::abs(found[0].frequencyHz - carrier) <= 5e3); }
+        }
+    }
+}
+
+// Narrow steps: a carrier anywhere inside a group of bins is reported on its own
+// channel, not on the lowest one that touches the group.
+static void narrowStepFrequency() {
+    const int raw = 8192;
+    for (double rate : { 2.4e6, 3.2e6 }) {
+        for (double step : { 100.0, 5e3 }) {
+            const double center = 7.1e6, binHz = rate / raw;
+            for (int inGroup = 0; inGroup < 8; ++inGroup) {
+                std::vector<float> frame(raw, -90.0f), bins;
+                int bin = 4096 + 40 * 8 + inGroup;
+                frame[bin] = -50.0f;
+                const double carrier = center - rate / 2.0 + (bin + 0.5) * binHz;
+                int firstBin = 0;
+                poolScanBins(frame.data(), raw, 0, raw - 1, SCAN_POINTS, bins, firstBin);
+                Spectrum spectrum{ bins.data(), (int)bins.size(), center - rate / 2.0, rate, center, frame.data(), raw };
+                handheld::ChannelGrid grid{ center - rate, center + rate, step, 0.0 };
+                auto found = handheld::detectStations(spectrum, grid, std::max(step * 0.5, 2.0 * spectrum.binHz()),
+                    -90.0f, 10.0f, center - rate * 0.4, center + rate * 0.4, 2000.0);
+                assert(found.size() == 1 && std::abs(found[0].frequencyHz - carrier) <= step * 0.5 + 1.0);
+            }
+        }
+    }
+}
+
 int main() {
+    narrowStepFrequency();
+    noiseIsNotAStation();
     testRetuneWithDelayedFFT();
     testDetection();
     testSeek();

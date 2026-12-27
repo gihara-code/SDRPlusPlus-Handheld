@@ -2,6 +2,7 @@
 #include <vector>
 #include <mutex>
 #include <dsp/spectrum_frame.h>
+#include <gui/widgets/scan_bins.h>
 #include <gui/widgets/bandplan.h>
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
@@ -178,7 +179,8 @@ namespace ImGui {
 
         float* acquireLatestFFT(int& width);
         bool copyScanBins(int tuning, double centerHz, double lowHz, double highHz, std::vector<float>& bins,
-            double& startHz, double& spanHz, uint64_t& serial);
+            double& startHz, double& spanHz, uint64_t& serial, int points = 0,
+            std::vector<float>* fine = nullptr);
         // The newest line before display smoothing, and how many lines have
         // been produced. Release with releaseLatestFFT().
         void releaseLatestFFT();

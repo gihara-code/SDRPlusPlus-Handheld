@@ -1226,7 +1226,8 @@ namespace ImGui {
     }
 
     bool WaterFall::copyScanBins(int tuning, double centerHz, double lowHz, double highHz, std::vector<float>& bins,
-        double& startHz, double& spanHz, uint64_t& serial) {
+        double& startHz, double& spanHz, uint64_t& serial, int points,
+        std::vector<float>* fine) {
         std::unique_lock<std::recursive_mutex> lock(buf_mtx, std::try_to_lock);
         if (!lock || !rawFFTs || fftLines <= 0 || rawFFTSize <= 0 ||
             centerHz != centerFreq || !scanFrame.usable(tuning, serial)) {
@@ -1240,9 +1241,11 @@ namespace ImGui {
         int first = (int)std::floor((low - firstHz) / binHz);
         int last = std::min(rawFFTSize - 1, (int)std::floor((high - firstHz) / binHz));
         const float* raw = waterfallVisible ? &rawFFTs[currentFFTLine * rawFFTSize] : rawFFTs;
-        bins.assign(raw + first, raw + last + 1);
-        startHz = firstHz + first * binHz;
-        spanHz = (last - first + 1) * binHz;
+        int firstBin = 0;
+        int group = poolScanBins(raw, rawFFTSize, first, last, points, bins, firstBin);
+        startHz = firstHz + firstBin * binHz;
+        spanHz = (double)bins.size() * group * binHz;
+        if (fine) { fine->assign(raw + firstBin, raw + std::min(rawFFTSize, firstBin + (int)bins.size() * group)); }
         serial = scanFrame.serial;
         return true;
     }
