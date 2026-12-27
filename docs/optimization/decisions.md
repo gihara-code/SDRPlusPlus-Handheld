@@ -118,3 +118,11 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - RTL-02: 21 Start e 20 Stop pelo menu, sem erro, sem travar, sem processo residual.
 - DSP-05: a FFT passou a descartar blocos quando ocupada em vez de segurar a recepção (`getDroppedFFTBlocks`).
 - Não testado no aparelho: dongle ausente, ocupado ou retirado; ajuste de ganho entre dois tuners; RadioText com emissoras no mesmo canal; modo RAW; Sweep e Scan; outros aparelhos; áudio de ouvido.
+
+## 2026-12-27: duas falhas de gravação do Lote 1 (branch audit-lote1-fix, 34c9f5b)
+
+- Bloco pendente na entrada da de-ênfase saía com a taxa nova: o bloco agora leva a própria taxa e é filtrado com o coeficiente dela.
+- Taxa que voltava entre duas partes descartava a cauda do anel (39.808 de 49.024 frames): a cauda é escrita antes do que chegou depois.
+- Testes em `ports/x55/test_recording.cpp` falham na revisão 3c739d8 e passam com a correção. Suíte ARM64, TSan e build do RG35XX H ok.
+- Pendente: troca de taxa pelo menu em aparelho com duas saídas de taxas distintas.
+- Visto na revisão, anterior a esta mudança e não corrigido: sem marca de taxa, a cauda pendente se perde se o stream mudar de taxa (`recording_ui.cpp`); bloco não lido em `deemp.out` reaparece ao religar a de-ênfase (`chain.h`).
