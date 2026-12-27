@@ -8,6 +8,7 @@
 #include "../dsp/channel/rx_vfo.h"
 #include "../dsp/sink/handler_sink.h"
 #include "../dsp/math/conjugate.h"
+#include <chrono>
 #include <fftw3.h>
 
 class IQFrontEnd {
@@ -42,6 +43,8 @@ public:
     void setFFTWindow(FFTWindow fftWindow);
 
     void flushInputBuffer();
+    // IQ blocks lost because processing fell behind the source.
+    inline uint64_t getDroppedBlocks() { return inBuf.droppedBlocks; }
 
     void start();
     void stop();
@@ -64,6 +67,7 @@ protected:
 
     // Input buffer
     dsp::buffer::SampleFrameBuffer<dsp::complex_t> inBuf;
+    std::chrono::steady_clock::time_point lastDropLog{}; // reader thread only
 
     // Pre-processing chain
     dsp::multirate::PowerDecimator<dsp::complex_t> decim;

@@ -43,7 +43,50 @@ static void stress() {
     std::printf("iq-buffer stop: ok (1000 cycles)\n");
 }
 
+// DSP-03: the consumer is paused (the buffer is not started) while numbered
+// blocks arrive, then it catches up.
+static void round(dsp::buffer::SampleFrameBuffer<dsp::complex_t>& buffer, dsp::stream<dsp::complex_t>& in,
+    std::vector<uint64_t>& gaps, int sent, int& first) {
+    uint64_t droppedBefore = buffer.droppedBlocks;
+    gaps.clear();
+    for (int i = 0; i < sent; ++i) {
+        in.writeBuf[0] = { (float)(first + i), 0.0f };
+        assert(in.swap(1));
+        assert(buffer.run() == 1);
+    }
+    int lost = std::max(sent - 32, 0);
+    assert(buffer.droppedBlocks - droppedBefore == (uint64_t)lost);
+    buffer.start();
+    for (int i = lost; i < sent; ++i) {
+        assert(buffer.out.read() == 1);
+        assert(buffer.out.readBuf[0].re == (float)(first + i)); // oldest dropped, order kept
+        // The gap is announced before the first block after it, and only then.
+        assert(gaps.size() == (lost ? 1u : 0u));
+        buffer.out.flush();
+    }
+    buffer.stop();
+    if (lost) { assert(gaps[0] == (uint64_t)lost); }
+    assert(buffer.droppedBlocks - droppedBefore == (uint64_t)lost);
+    first += sent;
+}
+
+static void overflow() {
+    dsp::stream<dsp::complex_t> in;
+    dsp::buffer::SampleFrameBuffer<dsp::complex_t> buffer(&in);
+    in.setBufferSize(64);
+    std::vector<uint64_t> gaps;
+    buffer.onDiscontinuity = [&](uint64_t lost) { gaps.push_back(lost); };
+    int first = 0;
+    // Repeated: the later passes start after many turns of the ring.
+    for (int pass = 0; pass < 8; ++pass) {
+        for (int sent : { 31, 32, 33 }) { round(buffer, in, gaps, sent, first); }
+    }
+    round(buffer, in, gaps, 100, first);
+    std::printf("iq-buffer overflow: ok\n");
+}
+
 int main() {
+    overflow();
     stress();
     return 0;
 }

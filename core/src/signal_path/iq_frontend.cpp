@@ -28,6 +28,12 @@ void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool b
 
     inBuf.init(in);
     inBuf.bypass = !buffering;
+    inBuf.onDiscontinuity = [this](uint64_t lost) {
+        auto now = std::chrono::steady_clock::now();
+        if (now - lastDropLog < std::chrono::seconds(5)) { return; }
+        lastDropLog = now;
+        flog::warn("IQ buffer overflow: {0} block(s) lost now, {1} in total", lost, (uint64_t)inBuf.droppedBlocks);
+    };
 
     decim.init(NULL, _decimRatio);
     dcBlock.init(NULL, genDCBlockRate(effectiveSr));
