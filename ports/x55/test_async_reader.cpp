@@ -8,6 +8,7 @@
 #include <future>
 
 #include "../../source_modules/rtl_sdr_source/src/async_reader.h"
+#include "../../source_modules/rtl_sdr_source/src/capture_tag.h"
 #include "../../source_modules/rtl_sdr_source/src/gain.h"
 
 using namespace std::chrono_literals;
@@ -107,7 +108,28 @@ static void gainIndex() {
     assert(clampGainIndex(20, 0) == 0);
 }
 
+// Retuning without stopping the read: nothing filled before the tuner moved may
+// carry the new tuning.
+static void captureTag() {
+    CaptureTag tag;
+    tag.reset(3);
+    assert(tag.next() == 3);
+    tag.moving();
+    for (int i = 0; i < 5; ++i) { assert(tag.next() == 0); } // during the move
+    tag.moved(4);
+    for (int i = 0; i < CaptureTag::STALE; ++i) { assert(tag.next() == 0); }
+    assert(tag.next() == 4 && tag.next() == 4);
+    static_assert(CaptureTag::STALE > CaptureTag::BUFFERS, "every queued buffer is skipped");
+    // Another retune before the skip ends starts it over.
+    tag.moved(5);
+    assert(tag.next() == 0);
+    tag.moved(6);
+    for (int i = 0; i < CaptureTag::STALE; ++i) { assert(tag.next() == 0); }
+    assert(tag.next() == 6);
+}
+
 int main() {
+    captureTag();
     spontaneousEnd();
     gainIndex();
     for (int i = 0; i < 20; ++i) {

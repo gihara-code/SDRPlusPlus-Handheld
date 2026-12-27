@@ -9,6 +9,7 @@
 #include <gui/smgui.h>
 #include <rtl-sdr.h>
 #include "async_reader.h"
+#include "capture_tag.h"
 #include "gain.h"
 #include <interfaces/source_control.h>
 #include <limits>
@@ -565,16 +566,16 @@ private:
         _this->freq = freq;
         _this->capture = capture;
         if (_this->running) {
-            // Submitted USB transfers can still contain samples from the old
-            // tuning. The old reader must finish before changing the tuner.
-            _this->stopReading();
+            // The read goes on: the buffers that may still hold the old
+            // frequency are marked unknown instead.
+            _this->captureTag.moving();
             if (!_this->tuneDevice()) {
                 _this->lastError = "RTL-SDR REFUSED THE FREQUENCY";
                 flog::error("RTL-SDR could not tune {0} Hz", freq);
                 return;
             }
             _this->lastError.clear();
-            _this->startReading();
+            _this->captureTag.moved(capture);
         }
         flog::info("RTLSDRSourceModule '{0}': Tune: {1}!", _this->name, freq);
     }
@@ -589,15 +590,13 @@ private:
     }
 
     void startReading() {
-        reader.start([]() { utils::setThreadName("rtlsdr-usb"); }, [this, capture = capture]() {
+        captureTag.reset(capture);
+        reader.start([]() { utils::setThreadName("rtlsdr-usb"); }, [this]() {
             if (rtlsdr_reset_buffer(openDev) < 0) {
                 flog::error("RTL-SDR: could not reset the buffer");
                 return;
             }
-            // This tag is immutable for the life of this read. A callback
-            // that finishes while Stop is joining still carries the old tag.
-            stream.writeFormat = capture;
-            int result = rtlsdr_read_async(openDev, asyncHandler, this, 0, asyncCount);
+            int result = rtlsdr_read_async(openDev, asyncHandler, this, CaptureTag::BUFFERS, asyncCount);
             if (result) { flog::warn("RTL-SDR: the read ended with code {0}", result); }
         });
     }
@@ -762,6 +761,7 @@ private:
             _this->stream.writeBuf[i].re = ((float)buf[i * 2] - 127.4) / 128.0f;
             _this->stream.writeBuf[i].im = ((float)buf[(i * 2) + 1] - 127.4) / 128.0f;
         }
+        _this->stream.writeFormat = _this->captureTag.next();
         if (!_this->stream.swap(sampCount)) { return; }
     }
 
@@ -787,6 +787,7 @@ private:
     int srId = 0;
     int devCount = 0;
     AsyncReader reader;
+    CaptureTag captureTag;
     bool serverMode = false;
 
 #ifdef __ANDROID__
