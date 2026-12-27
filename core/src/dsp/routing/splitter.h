@@ -1,5 +1,7 @@
 #pragma once
 #include "../sink.h"
+#include <atomic>
+#include <set>
 
 namespace dsp::routing {
     template <class T>
@@ -10,7 +12,9 @@ namespace dsp::routing {
 
         Splitter(stream<T>* in) { base_type::init(in); }
 
-        void bindStream(stream<T>* stream) {
+        // droppable: an observer (the spectrum). A block it is not ready for is
+        // skipped and counted instead of holding back every other output.
+        void bindStream(stream<T>* stream, bool droppable = false) {
             assert(base_type::_block_init);
             std::lock_guard<std::recursive_mutex> lck(base_type::ctrlMtx);
             
@@ -23,6 +27,7 @@ namespace dsp::routing {
             base_type::tempStop();
             base_type::registerOutput(stream);
             streams.push_back(stream);
+            if (droppable) { observers.insert(stream); }
             base_type::tempStart();
         }
 
@@ -39,6 +44,7 @@ namespace dsp::routing {
             // Add to the list
             base_type::tempStop();
             streams.erase(sit);
+            observers.erase(stream);
             base_type::unregisterOutput(stream);
             base_type::tempStart();
         }
@@ -48,6 +54,10 @@ namespace dsp::routing {
             if (count < 0) { return -1; }
 
             for (const auto& stream : streams) {
+                if (observers.count(stream) && !stream->writable()) {
+                    droppedBlocks++;
+                    continue;
+                }
                 memcpy(stream->writeBuf, base_type::_in->readBuf, count * sizeof(T));
                 stream->writeFormat = base_type::_in->readFormat;
                 if (!stream->swap(count)) {
@@ -61,8 +71,12 @@ namespace dsp::routing {
             return count;
         }
 
+        // Blocks skipped for observers.
+        std::atomic<uint64_t> droppedBlocks{ 0 };
+
     protected:
         std::vector<stream<T>*> streams;
+        std::set<stream<T>*> observers;
 
     };
 }

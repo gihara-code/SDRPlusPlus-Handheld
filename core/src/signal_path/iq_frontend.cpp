@@ -70,7 +70,7 @@ void IQFrontEnd::init(dsp::stream<dsp::complex_t>* in, double sampleRate, bool b
     // Clear the rest of the FFT input buffer
     dsp::buffer::clear(fftInBuf, _fftSize - _nzFFTSize, _nzFFTSize);
 
-    split.bindStream(&fftIn);
+    split.bindStream(&fftIn, true); // the spectrum never holds back reception
 
     _init = true;
 }

@@ -39,6 +39,13 @@ namespace dsp {
             readBuf = buffer::alloc<T>(samples);
         }
 
+        // swap() would not wait: the reader has taken the last block (or the
+        // writer was stopped, and swap() returns at once).
+        inline bool writable() {
+            std::lock_guard<std::mutex> lck(swapMtx);
+            return canSwap || writerStop;
+        }
+
         virtual inline bool swap(int size) {
             {
                 // Wait to either swap or stop

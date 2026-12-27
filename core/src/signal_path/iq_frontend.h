@@ -45,6 +45,8 @@ public:
     void flushInputBuffer();
     // IQ blocks lost because processing fell behind the source.
     inline uint64_t getDroppedBlocks() { return inBuf.droppedBlocks; }
+    // IQ blocks the spectrum skipped because it was busy.
+    inline uint64_t getDroppedFFTBlocks() { return split.droppedBlocks; }
 
     void start();
     void stop();
