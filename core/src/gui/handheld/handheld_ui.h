@@ -317,6 +317,7 @@ private:
     std::vector<int> memoryRows;
 
     handheld::ScanEngine scanner;
+    handheld::FrameGate scanGate;
     // Range used when the tuned frequency is outside every band.
     double scannerStart = 88000000.0;
     double scannerEnd = 108000000.0;

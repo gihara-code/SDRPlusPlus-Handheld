@@ -974,7 +974,8 @@ void HandheldUI::updateScanner() {
     }
     handheld::ScanEngine::Step step;
     int width = 0;
-    float* levels = gui::waterfall.acquireLatestFFT(width);
+    uint64_t serial = 0;
+    float* levels = gui::waterfall.acquireScanFFT(width, serial);
     if (levels) {
         handheld::Spectrum spectrum;
         spectrum.levels = levels;
@@ -982,7 +983,10 @@ void HandheldUI::updateScanner() {
         spectrum.centerHz = gui::waterfall.getCenterFrequency();
         spectrum.spanHz = gui::waterfall.getViewBandwidth();
         spectrum.startHz = spectrum.centerHz + gui::waterfall.getViewOffset() - spectrum.spanHz / 2.0;
-        step = scanner.update(ImGui::GetTime(), spectrum);
+        // Without a fresh line of the current window there is no decision.
+        if (scanGate.accept(serial, spectrum.centerHz, spectrum.startHz, spectrum.spanHz, width)) {
+            step = scanner.update(ImGui::GetTime(), spectrum);
+        }
         gui::waterfall.releaseLatestFFT();
     }
     executeScanStep(step);

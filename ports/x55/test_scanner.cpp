@@ -9,6 +9,7 @@
 
 using handheld::ChannelGrid;
 using handheld::Detection;
+using handheld::FrameGate;
 using handheld::ScanEngine;
 using handheld::ScanSettings;
 using handheld::Spectrum;
@@ -276,7 +277,32 @@ void testStalledReceiver() {
 
 }
 
+// DSP-06: after a retune, only lines produced past the stale ones count, once.
+static void frameGate() {
+    FrameGate gate;
+    uint64_t serial = 10;
+    assert(!gate.accept(serial, 100e6, 99e6, 2e6, 600));
+    assert(!gate.accept(serial + 2, 100e6, 99e6, 2e6, 600));
+    assert(gate.accept(serial + 3, 100e6, 99e6, 2e6, 600));
+    assert(!gate.accept(serial + 3, 100e6, 99e6, 2e6, 600)); // same line again
+    assert(gate.accept(serial + 4, 100e6, 99e6, 2e6, 600));
+    // 100 retunes, with zoom changes and lines that never arrive.
+    double center = 100e6, span = 2e6;
+    for (int i = 0; i < 100; ++i) {
+        serial += 20;
+        center += 1.6e6;
+        if (i % 7 == 0) { span = span == 2e6 ? 1e6 : 2e6; }
+        for (int frame = 0; frame < 10; ++frame) { // UI frames with no new line
+            assert(!gate.accept(serial, center, center - span / 2, span, 600));
+        }
+        assert(!gate.accept(serial + 1, center, center - span / 2, span, 600));
+        assert(!gate.accept(serial + 2, center, center - span / 2, span, 600));
+        assert(gate.accept(serial + 3, center, center - span / 2, span, 600));
+    }
+}
+
 int main() {
+    frameGate();
     testDetection();
     testSeek();
     testSweep();

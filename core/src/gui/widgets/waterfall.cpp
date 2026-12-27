@@ -919,6 +919,11 @@ namespace ImGui {
             fftLines = 1;
         }
 
+        if (latestFFT != NULL && fftLines != 0) {
+            scanFFT.assign(latestFFT, latestFFT + dataWidth);
+            scanSerial++;
+        }
+
         // Apply smoothing if enabled
         if (fftSmoothing && latestFFT != NULL && smoothingBuf != NULL && fftLines != 0) {
             std::lock_guard<std::mutex> lck2(smoothingBufMtx);
@@ -1219,6 +1224,17 @@ namespace ImGui {
         }
         width = dataWidth;
         return latestFFT;
+    }
+
+    float* WaterFall::acquireScanFFT(int& width, uint64_t& serial) {
+        latestFFTMtx.lock();
+        if (scanFFT.empty()) {
+            latestFFTMtx.unlock();
+            return NULL;
+        }
+        width = scanFFT.size();
+        serial = scanSerial;
+        return scanFFT.data();
     }
 
     void WaterFall::releaseLatestFFT() {

@@ -176,6 +176,9 @@ namespace ImGui {
         void setSNRSmoothingSpeed(float speed);
 
         float* acquireLatestFFT(int& width);
+        // The newest line before display smoothing, and how many lines have
+        // been produced. Release with releaseLatestFFT().
+        float* acquireScanFFT(int& width, uint64_t& serial);
         void releaseLatestFFT();
 
         bool centerFreqMoved = false;
@@ -327,6 +330,8 @@ namespace ImGui {
         float* rawFFTs = NULL;
         float* latestFFT = NULL;
         float* latestFFTHold = NULL;
+        std::vector<float> scanFFT; // under latestFFTMtx
+        uint64_t scanSerial = 0;
         float* smoothingBuf = NULL;
         int currentFFTLine = 0;
         int fftLines = 0;
