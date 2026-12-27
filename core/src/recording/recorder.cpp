@@ -25,6 +25,8 @@ bool Recorder::configure(int sampleRate, int prerollSeconds) {
     if (recording || sampleRate <= 0 || sampleRate > 768000) { return false; }
     prerollSeconds = std::clamp(prerollSeconds, 0, 60);
     size_t frames = (size_t)sampleRate * (prerollSeconds + HEADROOM_SECONDS);
+    // A rest of the old rate still has to be written before the buffer can go.
+    if (carry && tail && tailEnd > historyStart && sampleRate != rate) { return false; }
     if (sampleRate != rate || prerollSeconds != preroll || frames != capacity) {
         ring.assign(frames * 2, 0);
         ring.shrink_to_fit();
@@ -35,7 +37,51 @@ bool Recorder::configure(int sampleRate, int prerollSeconds) {
         carry = tail = false;
         carryDropped = 0;
     }
+    if (pendingRate == sampleRate) {
+        // The audio that arrived at this rate while the old file was closing.
+        size_t count = std::min(pending.size() / 2, capacity);
+        historyStart = writeCount;
+        for (size_t done = 0; done < count;) {
+            size_t at = (size_t)((writeCount + done) % capacity);
+            size_t part = std::min(count - done, capacity - at);
+            std::memcpy(&ring[at * 2], &pending[done * 2], part * 2 * sizeof(int16_t));
+            done += part;
+        }
+        if (pendingSession) {
+            carry = true;
+            tail = pendingTail;
+            tailEnd = writeCount + std::min(pendingTailFrames, count);
+            tailReason = pendingReason;
+        }
+        writeCount += count;
+        dropPending();
+    }
     return true;
+}
+
+void Recorder::dropPending() {
+    std::vector<int16_t>().swap(pending);
+    pendingRate = 0;
+    pendingSession = pendingTail = false;
+    pendingTailFrames = 0;
+}
+
+int Recorder::nextSampleRate() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (carry && tail && tailEnd > historyStart) { return rate; }
+    return pendingRate ? pendingRate : rate;
+}
+
+bool Recorder::ratesTagged() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return tagged;
+}
+
+void Recorder::convert(int16_t* out, const float* in, size_t samples) const {
+    for (size_t i = 0; i < samples; ++i) {
+        float value = std::min(std::max(in[i] * gainScale, -32768.0f), 32767.0f);
+        out[i] = (int16_t)(value + (value >= 0.0f ? 0.5f : -0.5f));
+    }
 }
 
 bool Recorder::release() {
@@ -50,6 +96,7 @@ bool Recorder::release() {
         historyStart = writeCount;
         carry = tail = false;
         carryDropped = 0;
+        dropPending();
     }
     if (writer.joinable()) { writer.join(); }
     return true;
@@ -78,9 +125,47 @@ void Recorder::setGain(float db) {
     if (recording && !stopping && !finalizing) { appendEvent("capture_gain", { { "gain_db", db } }); }
 }
 
-void Recorder::push(const float* stereo, size_t frames) {
+void Recorder::push(const float* stereo, size_t frames, int blockRate) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!capacity) { return; }
+    tagged = blockRate > 0;
+    if (blockRate > 0 && (blockRate != rate || (pendingRate && (recording || pendingSession)))) {
+        if (recording && !stopping && !finalizing) {
+            appendEvent("audio_sample_rate_change", { { "from_hz", rate }, { "to_hz", blockRate } });
+            stopping = true;
+            stopReason = "format_change";
+            stopCount = writeCount;
+            historyStart = stopCount;
+            pendingSession = true;
+            wake.notify_one();
+        }
+        else if (carry) {
+            // Between two parts of the same recording: what the full file left
+            // behind, still at the old rate, is written first.
+            pendingSession = true;
+            if (!tail) {
+                tail = true;
+                tailEnd = writeCount;
+                tailReason = "format_change";
+            }
+        }
+        if (blockRate != pendingRate) {
+            // Changed again before the last rate could be used: that audio is lost.
+            carryDropped += pending.size() / 2;
+            pending.clear();
+            pendingRate = blockRate;
+            pendingTailFrames = 0;
+        }
+        size_t limit = (size_t)blockRate * HEADROOM_SECONDS;
+        size_t take = std::min(frames, limit - std::min(limit, pending.size() / 2));
+        size_t at = pending.size();
+        pending.resize(at + take * 2);
+        convert(pending.data() + at, stereo, take * 2);
+        carryDropped += frames - take;
+        return;
+    }
+    // Back to the configured rate without ever using the other one.
+    if (pendingRate && !recording) { dropPending(); }
     size_t take = std::min(frames, capacity);
     if (recording) {
         size_t space = capacity - (size_t)(writeCount - readCount);
@@ -92,12 +177,7 @@ void Recorder::push(const float* stereo, size_t frames) {
     while (done < take) {
         size_t at = (size_t)((writeCount + done) % capacity);
         size_t count = std::min(take - done, capacity - at);
-        int16_t* out = &ring[at * 2];
-        const float* in = stereo + done * 2;
-        for (size_t i = 0; i < count * 2; ++i) {
-            float value = std::min(std::max(in[i] * gainScale, -32768.0f), 32767.0f);
-            out[i] = (int16_t)(value + (value >= 0.0f ? 0.5f : -0.5f));
-        }
+        convert(&ring[at * 2], stereo + done * 2, count * 2);
         done += count;
     }
     writeCount += take;
@@ -106,17 +186,21 @@ void Recorder::push(const float* stereo, size_t frames) {
 
 void Recorder::discardPreroll() {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!carry) { historyStart = writeCount; }
+    if (carry || (pendingRate && pendingSession)) { return; }
+    historyStart = writeCount;
+    dropPending();
 }
 
 bool Recorder::tailPending() const {
     std::lock_guard<std::mutex> lock(mutex);
-    return carry && tail && tailEnd > historyStart;
+    if (carry && tail && tailEnd > historyStart) { return true; }
+    return pendingSession && pendingTail && pendingTailFrames > 0;
 }
 
 void Recorder::abandonSplit() {
     std::lock_guard<std::mutex> lock(mutex);
-    if (!carry) { return; }
+    if (!carry && !pendingSession) { return; }
+    dropPending();
     carry = tail = false;
     carryDropped = 0;
     historyStart = writeCount;
@@ -190,6 +274,11 @@ bool Recorder::start(const StartRequest& value) {
 void Recorder::stop(const std::string& reason) {
     std::lock_guard<std::mutex> lock(mutex);
     if (!recording || stopping) {
+        if (pendingSession && pendingRate && !pendingTail) {
+            pendingTail = true;
+            pendingTailFrames = pending.size() / 2;
+            pendingReason = reason;
+        }
         if (carry && !tail) {
             tail = true;
             tailEnd = writeCount;
@@ -224,15 +313,20 @@ void Recorder::shutdown(const std::string& reason) {
             next = request;
         }
         ++next.part;
+        int wanted = nextSampleRate();
+        if (wanted != sampleRate() && !configure(wanted, prerollSeconds())) { break; }
         if (!start(next)) { break; }
         wait();
         std::lock_guard<std::mutex> lock(mutex);
         if (!fileFrames) { break; } // no progress: do not spin
     }
     std::lock_guard<std::mutex> lock(mutex);
-    if (carry && tail && tailEnd > historyStart) {
+    uint64_t left = carry && tail && tailEnd > historyStart ? tailEnd - historyStart : 0;
+    if (pendingSession && pendingTail) { left += pendingTailFrames; }
+    if (left) {
         if (result.error.empty()) { result.error = "the end of the recording could not be saved"; }
-        flog::error("Recorder: {0} frames left unsaved: {1}", tailEnd - historyStart, result.error);
+        flog::error("Recorder: {0} frames left unsaved: {1}", left, result.error);
+        dropPending();
         carry = tail = false;
         historyStart = writeCount;
     }

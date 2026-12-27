@@ -49,6 +49,7 @@ namespace dsp::routing {
 
             for (const auto& stream : streams) {
                 memcpy(stream->writeBuf, base_type::_in->readBuf, count * sizeof(T));
+                stream->writeFormat = base_type::_in->readFormat;
                 if (!stream->swap(count)) {
                     base_type::_in->flush();
                     return -1;

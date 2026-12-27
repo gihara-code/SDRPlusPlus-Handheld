@@ -29,7 +29,7 @@ cxx virtual-mouse $T/test_virtual_mouse.cpp $H/controller_input.cpp $H/virtual_m
   $C/imgui/imgui_tables.cpp $C/imgui/imgui_widgets.cpp;                         run virtual-mouse
 cxx input-mapping $T/test_input_mapping.cpp $H/input_mapping.cpp;              run input-mapping
 cxx recording $T/test_recording.cpp $C/recording/recorder.cpp $C/recording/encoder.cpp \
-  $C/recording/metadata.cpp $C/utils/flog.cpp -DSDRPP_HAVE_MP3 -DSDRPP_HAVE_FLAC -lmp3lame -lFLAC -logg -lstdc++fs
+  $C/recording/metadata.cpp $C/utils/flog.cpp -DSDRPP_HAVE_MP3 -DSDRPP_HAVE_FLAC -lvolk -lmp3lame -lFLAC -logg -lstdc++fs
 run recording
 cxx bands $T/test_bands.cpp $H/bands.cpp;                                       run bands
 cxx scanner $T/test_scanner.cpp $H/scanner_engine.cpp $H/bands.cpp;             run scanner

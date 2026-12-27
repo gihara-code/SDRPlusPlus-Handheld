@@ -16,6 +16,8 @@
 
 #include <FLAC/stream_decoder.h>
 
+#include "dsp/routing/splitter.h"
+#include "dsp/sink/handler_sink.h"
 #include "recording/recorder.h"
 
 namespace fs = std::filesystem;
@@ -248,6 +250,118 @@ static void shutdownTail(const fs::path& base) {
         assert(!recorder.status().error.empty() && !recorder.tailPending() && !recorder.active());
         assert(recorder.status().part == 2);
         assert(recorder.release());
+    }
+    fs::remove_all(directory);
+}
+
+// REC-01: the audio path as the program builds it (producer stream, splitter,
+// tap), with the rate changing while a block of the old one is still in transit.
+struct Pipeline {
+    dsp::stream<dsp::stereo_t> produced, tap;
+    dsp::routing::Splitter<dsp::stereo_t> splitter;
+    dsp::sink::Handler<dsp::stereo_t> handler;
+    Recorder& recorder;
+    std::atomic<uint64_t> delivered{ 0 };
+    uint64_t sent = 0;
+
+    Pipeline(Recorder& recorder) : recorder(recorder) {
+        splitter.init(&produced);
+        splitter.bindStream(&tap);
+        handler.init(&tap, [](dsp::stereo_t* data, int count, void* ctx) {
+            Pipeline* self = (Pipeline*)ctx;
+            self->recorder.push((const float*)data, count, self->tap.readFormat);
+            self->delivered += count;
+        }, this);
+        splitter.start();
+        handler.start();
+    }
+
+    void send(int blocks, int rate) {
+        produced.writeFormat = rate;
+        for (int b = 0; b < blocks; ++b) {
+            for (int i = 0; i < 960; ++i, ++sent) {
+                float value = (float)(sent % 20000) / 32767.0f;
+                produced.writeBuf[i] = { value, -value };
+            }
+            assert(produced.swap(960));
+        }
+    }
+
+    void settle() {
+        for (int i = 0; delivered < sent; ++i) {
+            assert(i < 3000);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+};
+
+// What RecordingUI::update does when a file finishes.
+static void nextPart(Recorder& recorder, StartRequest& r) {
+    waitIdle(recorder);
+    assert(recorder.configure(recorder.nextSampleRate(), 0));
+    ++r.part;
+    assert(recorder.start(r));
+}
+
+static void rateChange(const fs::path& base, Format format, int from, int to, bool stopWhileWaiting) {
+    fs::path directory = base / "rate";
+    fs::remove_all(directory);
+    Recorder recorder;
+    assert(recorder.configure(from, 0));
+    StartRequest r = request(directory, format, 2);
+    r.sessionId = makeUuid();
+    assert(recorder.start(r));
+    Pipeline pipeline(recorder);
+    pipeline.send(20, from);
+    pipeline.settle();
+    pipeline.splitter.stop();
+    pipeline.send(1, from); // still on its way when the output changes
+    pipeline.produced.writeFormat = to;
+    pipeline.splitter.start();
+    pipeline.send(10, to);
+    pipeline.settle();
+    if (stopWhileWaiting) {
+        recorder.stop("user");
+        assert(recorder.tailPending());
+        recorder.shutdown();
+    }
+    else {
+        nextPart(recorder, r);
+        pipeline.send(10, to);
+        pipeline.settle();
+        recorder.stop("user");
+        waitIdle(recorder);
+    }
+    assert(recorder.status().error.empty() && recorder.status().droppedFrames == 0);
+    uint64_t total = (stopWhileWaiting ? 31 : 41) * 960;
+    Parts parts = readParts(directory, formatExtension(format));
+    assert(parts.count == 2);
+    assert(parts.rates[0] == from && parts.rates[1] == to);
+    assert(parts.reasons[0] == "format_change" && parts.reasons[1] == "user");
+    if (format == Format::WAV) {
+        assert(parts.left.size() == total);
+        checkRamp(parts.left, 0);
+    }
+    else {
+        std::map<uint32_t, Decoded> files; // by first sample
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            if (entry.path().extension() != ".flac") { continue; }
+            Decoded out;
+            FLAC__StreamDecoder* decoder = FLAC__stream_decoder_new();
+            assert(FLAC__stream_decoder_init_file(decoder, entry.path().c_str(), decoded, nullptr, decodeError, &out) ==
+                FLAC__STREAM_DECODER_INIT_STATUS_OK);
+            assert(FLAC__stream_decoder_process_until_end_of_stream(decoder));
+            FLAC__stream_decoder_delete(decoder);
+            files[out.samples.at(0)] = out;
+        }
+        assert(files.size() == 2);
+        uint64_t at = 0;
+        int index = 0;
+        for (auto& [first, out] : files) {
+            assert((int)out.rate == parts.rates[index++]);
+            for (size_t i = 0; i < out.samples.size(); i += 2, ++at) { assert(out.samples[i] == (int)(at % 20000)); }
+        }
+        assert(at == total);
     }
     fs::remove_all(directory);
 }
@@ -562,6 +676,13 @@ int main(int argc, char** argv) {
     }
 
     shutdownTail(directory);
+
+    for (Format format : { Format::WAV, Format::FLAC }) {
+        for (bool stopWhileWaiting : { false, true }) {
+            rateChange(directory, format, 48000, 44100, stopWhileWaiting);
+            rateChange(directory, format, 44100, 48000, stopWhileWaiting);
+        }
+    }
 
     if (argc <= 1) { fs::remove_all(directory); }
     std::printf("recording: ok\n");

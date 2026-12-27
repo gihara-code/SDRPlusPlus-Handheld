@@ -70,8 +70,15 @@ public:
     // Level applied to what is captured from now on, in dB (0 = unchanged).
     // Negative values keep headroom for audio that peaks above full scale.
     void setGain(float db);
-    // Capture thread: interleaved stereo frames in -1..1.
-    void push(const float* stereo, size_t frames);
+    // Capture thread: interleaved stereo frames in -1..1, at blockRate (0: the
+    // configured one). A block at another rate ends the current file there
+    // ("format_change") and is held until the buffer is configured for it.
+    void push(const float* stereo, size_t frames, int blockRate = 0);
+    // Rate the next file must be configured with: the one of the audio still to
+    // be written.
+    int nextSampleRate() const;
+    // The last block said its rate.
+    bool ratesTagged() const;
     // The history no longer belongs to what is being received. Ignored while a
     // split is in progress: that audio belongs to the running session.
     void discardPreroll();
@@ -104,6 +111,8 @@ public:
 private:
     void run();
     bool openFile(TimePoint start);
+    void convert(int16_t* out, const float* in, size_t samples) const; // needs mutex
+    void dropPending();                                                // needs mutex
     nlohmann::json document(const std::string& state, const std::string& reason, bool finalized);
     bool writeDocument(const std::string& state, const std::string& reason, bool finalized, bool durable);
     void appendEvent(const std::string& type, const nlohmann::json& details);
@@ -131,6 +140,14 @@ private:
     std::string tailReason;
     uint64_t carryDropped = 0; // lost while splitting, owed to the next file
     uint64_t inherited = 0;    // of dropped, those lost before this file
+    // Audio already at a new rate, waiting for the buffer to be rebuilt.
+    std::vector<int16_t> pending;
+    int pendingRate = 0;
+    bool pendingSession = false; // belongs to the recording being made
+    bool pendingTail = false;    // stop() asked for while waiting
+    size_t pendingTailFrames = 0;
+    std::string pendingReason;
+    bool tagged = false;
     bool recording = false;    // the writer owns [readCount, writeCount)
     bool stopping = false;
     bool finalizing = false;

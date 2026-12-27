@@ -500,6 +500,10 @@ private:
         // Configure deemphasis sample rate
         deemp.setSamplerate(audioSampleRate);
 
+        // With the chain stopped, mark what comes next with the new rate: a block
+        // of the old one may still be on its way to the recorder.
+        resamp.out.writeFormat = deemp.out.writeFormat = (int)std::lround(audioSampleRate);
+
         afChain.start();
     }
 

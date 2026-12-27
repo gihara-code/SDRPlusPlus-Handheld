@@ -327,7 +327,8 @@ static float captureGainDb(int mode) {
 }
 
 void RecordingUI::audioHandler(dsp::stereo_t* data, int count, void* ctx) {
-    ((RecordingUI*)ctx)->recorder.push((const float*)data, count);
+    RecordingUI* _this = (RecordingUI*)ctx;
+    _this->recorder.push((const float*)data, count, _this->tap->readFormat);
 }
 
 void RecordingUI::attach(const std::string& stream) {
@@ -605,14 +606,16 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
         attach(state.stream);
         int current = (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream));
         if (recorder.active()) {
-            if (current != rate && recorder.status().state == recording::Status::State::Recording) {
+            // Blocks that say their rate end the file themselves, exactly where
+            // it changes. Otherwise all that is known is the stream's rate.
+            if (!recorder.ratesTagged() && current != rate && recorder.status().state == recording::Status::State::Recording) {
                 recorder.addEvent("audio_sample_rate_change", { { "from_hz", rate }, { "to_hz", current } });
                 recorder.updateContext(context());
                 recorder.stop("format_change");
                 restart = wanted;
             }
         }
-        else if (tap) {
+        else if (tap && !recorder.tailPending()) {
             rate = current;
             recorder.configure(rate, options.prerollSeconds);
         }
@@ -626,9 +629,11 @@ std::string RecordingUI::update(const ReceptionState& state, double now) {
     if (status.finished != reported) {
         reported = status.finished;
         bool tail = recorder.tailPending();
-        bool again = tail || (wanted && (restart || status.reason == "size_limit"));
+        bool again = tail || (wanted && (restart || status.reason == "size_limit" || status.reason == "format_change"));
         restart = false;
-        if (again && tap) { rate = (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream)); }
+        if (again && tap) {
+            rate = recorder.ratesTagged() ? recorder.nextSampleRate() : (int)std::lround(sigpath::sinkManager.getStreamSampleRate(state.stream));
+        }
         bool ready = again && tap && recorder.configure(rate, options.prerollSeconds);
         // A new rate threw the buffer away: nothing is left to end on.
         if (ready && tail && !recorder.tailPending()) { ready = wanted; }

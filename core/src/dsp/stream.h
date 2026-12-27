@@ -50,6 +50,7 @@ namespace dsp {
 
                 // Swap buffers
                 dataSize = size;
+                readFormat = writeFormat;
                 T* temp = writeBuf;
                 writeBuf = readBuf;
                 readBuf = temp;
@@ -134,6 +135,12 @@ namespace dsp {
 
         T* writeBuf;
         T* readBuf;
+
+        // What describes a block besides its samples (the audio sample rate, 0
+        // when unknown). The producer sets writeFormat while no swap is running;
+        // it reaches readFormat with the block it was swapped with.
+        int writeFormat = 0;
+        int readFormat = 0;
 
     private:
         std::mutex swapMtx;
