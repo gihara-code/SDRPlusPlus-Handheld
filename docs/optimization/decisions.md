@@ -126,3 +126,9 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - Testes em `ports/x55/test_recording.cpp` falham na revisão 3c739d8 e passam com a correção. Suíte ARM64, TSan e build do RG35XX H ok.
 - Pendente: troca de taxa pelo menu em aparelho com duas saídas de taxas distintas.
 - Visto na revisão, anterior a esta mudança e não corrigido: sem marca de taxa, a cauda pendente se perde se o stream mudar de taxa (`recording_ui.cpp`); bloco não lido em `deemp.out` reaparece ao religar a de-ênfase (`chain.h`).
+
+## 2026-12-27: duas correções no branch ajuste/scanner-handheld
+
+- Scanner com os 8.192 bins brutos contava ruído como estação (cerca de um terço dos canais na simulação). Passa a detectar no máximo por grupo (~1.024 pontos) e, em passos estreitos, ajusta a frequência nos bins brutos. X55, varredura de ondas curtas com antena de loop: de 206 para 10 resultados (não conferidos de ouvido).
+- Descartado: reiniciar a leitura USB a cada ressintonia (37 falhas de áudio/min no RG35XX H, contra 0 na master). A leitura segue e os 19 blocos seguintes saem marcados como desconhecidos; os filtros não são mais zerados a cada marca. Depois: 0 falhas/min no RG35XX H e no X55.
+- WFM parado no RG35XX H: 30 fps, CPU 88,9%, 0 falhas, RSS 338 MB.
