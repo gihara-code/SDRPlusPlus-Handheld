@@ -144,13 +144,25 @@ namespace dsp::multirate {
         void reconfigure() {
             _chanMerged = false;
 
-            // Calculate highest power-of-two decimation for the power decimator 
-            int predecPower = std::min<int>(floor(log2(_inSamplerate / _outSamplerate)), PowerDecimator<T>::getMaxRatio());
-            int predecRatio = std::min<int>(1 << predecPower, PowerDecimator<T>::getMaxRatio());
+            // No rates, nothing to compute.
+            if (!std::isfinite(_inSamplerate) || !std::isfinite(_outSamplerate) || _inSamplerate <= 0 || _outSamplerate <= 0) {
+                fprintf(stderr, "Warning: resampler rates %lf -> %lf ignored\n", _inSamplerate, _outSamplerate);
+                mode = Mode::NONE;
+                return;
+            }
+
+            // Highest power-of-two decimation for the power decimator, only when
+            // there is something to decimate, and no further than it goes.
+            int predecRatio = 1;
+            if (_inSamplerate > _outSamplerate) {
+                int maxPower = (int)log2((double)PowerDecimator<T>::getMaxRatio());
+                int predecPower = std::min<int>(floor(log2(_inSamplerate / _outSamplerate)), maxPower);
+                predecRatio = 1 << std::max(predecPower, 0);
+            }
             double intSamplerate = _inSamplerate;
 
             // Configure the DDC
-            bool useDecim = (_inSamplerate > _outSamplerate && predecPower > 0);
+            bool useDecim = predecRatio > 1;
             if (useDecim) {
                 intSamplerate = _inSamplerate / (double)predecRatio;
                 decim.setRatio(predecRatio);
