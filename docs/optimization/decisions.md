@@ -103,3 +103,10 @@ Uma entrada curta por experimento: data, hipótese, resultado, decisão. Não re
 - Mono: 199,7% e 0,5 falhas/min. 30 fps: 195,3% e 5,5/min. 1,024 MS/s: 191,2% e 20,5/min.
   Econômico (tudo junto): 184,1% e 0/min. São paliativos de configuração, não otimização de código.
 - **2026-12-26 - folga de nível na gravação em AM/SSB/CW**, X55: o AGC mira 1,0 e o gravador captura antes do volume, então AM saturava 28% das amostras (MP3, 7,350 MHz). Com -12 dB só na captura (`capture_gain_db`): 28 amostras em 66 s (0,0009%), RMS -15,3 dBFS. SSB/CW não foram gravados para confirmar. No mesmo dia o X55 reiniciou 30 s após iniciar uma gravação; não se repetiu em 5 min de gravação com coletor de logs, causa desconhecida.
+
+## 2026-12-27: Lote 1 da auditoria no RG35XX H (branch audit-lote1, 708ee9a)
+
+- WFM estéreo + RDS, 182 s: 30 fps, CPU 90,6%, 0 falhas de áudio, RSS 307 MB, 51,3 °C.
+- RTL-01/DSP-04: 101 Start e 100 Stop pelo menu (script de botões), sem travar, sem "IQ buffer overflow", sem processo residual. Latência não medida (log em segundos).
+- REC-02: pré-gravação de 30 s, partes de 1 MB, saída 0,8 s depois de gravar: 6 partes, 30,73 s, 0 descartes. Divisão com Stop comum: 11 partes, 59,99 s.
+- Não testado: REC-01 (a saída do aparelho só oferece uma taxa), saturação forçada da fila IQ, retirada do dongle, botões físicos, outros aparelhos.
