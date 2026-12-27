@@ -55,7 +55,9 @@ namespace dsp::filter {
             base_type::tempStart();
         }
 
-        inline int process(int count, const T* in, T* out) {
+        // rate: that of these samples, when it is not the configured one.
+        inline int process(int count, const T* in, T* out, int rate = 0) {
+            const float alpha = (rate > 0 && rate != _samplerate) ? alphaFor(rate) : this->alpha;
             if constexpr (std::is_same_v<T, float>) {
                 out[0] = (alpha * in[0]) + ((1 - alpha) * lastOut);
                 for (int i = 1; i < count; i++) {
@@ -81,17 +83,23 @@ namespace dsp::filter {
         int run() {
             int count = base_type::_in->read();
             if (count < 0) { return -1; }
-            process(count, base_type::_in->readBuf, base_type::out.writeBuf);
+            // A block produced before a rate change may still be waiting here
+            // after it: filter it for its own rate and keep saying so.
+            int rate = base_type::_in->readFormat;
+            process(count, base_type::_in->readBuf, base_type::out.writeBuf, rate);
+            base_type::out.writeFormat = rate;
             base_type::_in->flush();
             if (!base_type::out.swap(count)) { return -1; }
             return count;
         }
 
     private:
-        void updateAlpha() {
-            float dt = 1.0f / _samplerate;
-            alpha = dt / (_tau + dt);
+        float alphaFor(double samplerate) const {
+            float dt = 1.0f / samplerate;
+            return dt / (_tau + dt);
         }
+
+        void updateAlpha() { alpha = alphaFor(_samplerate); }
 
         double _tau;
         double _samplerate;

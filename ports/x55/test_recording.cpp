@@ -16,6 +16,7 @@
 
 #include <FLAC/stream_decoder.h>
 
+#include "dsp/filter/deephasis.h"
 #include "dsp/routing/splitter.h"
 #include "dsp/sink/handler_sink.h"
 #include "recording/recorder.h"
@@ -143,6 +144,8 @@ struct Parts {
     std::vector<int16_t> left;
     std::vector<std::string> reasons;
     std::vector<int> rates;
+    std::vector<size_t> frames; // per part
+    uint64_t dropped = 0;
     int count = 0;
 };
 
@@ -162,6 +165,8 @@ static Parts readParts(const fs::path& directory, const std::string& extension =
         const json& why = document["finalization"]["reason"];
         out.reasons.push_back(why.is_string() ? why.get<std::string>() : "");
         out.rates.push_back(document["audio"]["sample_rate_hz"]);
+        out.dropped += document["audio"]["dropped_samples"].get<uint64_t>();
+        size_t before = out.left.size();
         if (extension != "wav") { continue; }
         std::string data = readAll(directory / document["audio_file"].get<std::string>());
         assert(le32(data, 24) == document["audio"]["sample_rate_hz"].get<uint32_t>());
@@ -170,6 +175,7 @@ static Parts readParts(const fs::path& directory, const std::string& extension =
             std::memcpy(&sample, &data[at], 2);
             out.left.push_back(sample);
         }
+        out.frames.push_back(out.left.size() - before);
     }
     return out;
 }
@@ -390,6 +396,129 @@ static void rateBounce(const fs::path& base) {
         assert(recorder.status().droppedFrames == (stopFirst ? 0u : 960u));
         fs::remove_all(directory);
     }
+}
+
+// REC-01: the real de-emphasis block with a block of the old rate still waiting
+// at its input when the output rate changes. The filter runs here too, with the
+// coefficient of each block's own rate: every numbered frame must be in the
+// file once, in order, filtered for the rate it is stored at.
+static void deemphasisBoundary(const fs::path& base, int from, int to) {
+    constexpr double TAU = 50e-6;
+    constexpr int BLOCK = 960, BEFORE = 20, AFTER = 10;
+    fs::path directory = base / "deemphasis";
+    fs::remove_all(directory);
+    Recorder recorder;
+    assert(recorder.configure(from, 0));
+    StartRequest r = request(directory, Format::WAV, 2);
+    r.sessionId = makeUuid();
+    assert(recorder.start(r));
+
+    dsp::stream<dsp::stereo_t> resampled, tap;
+    dsp::filter::Deemphasis<dsp::stereo_t> deemp;
+    deemp.init(&resampled, TAU, from);
+    dsp::routing::Splitter<dsp::stereo_t> splitter(&deemp.out);
+    splitter.bindStream(&tap);
+    struct Sink {
+        Recorder& recorder;
+        dsp::stream<dsp::stereo_t>& tap;
+        std::atomic<int> delivered{ 0 };
+    } sink{ recorder, tap };
+    dsp::sink::Handler<dsp::stereo_t> handler;
+    handler.init(&tap, [](dsp::stereo_t* data, int count, void* ctx) {
+        Sink* sink = (Sink*)ctx;
+        sink->recorder.push((const float*)data, count, sink->tap.readFormat);
+        sink->delivered += count;
+    }, &sink);
+    resampled.writeFormat = deemp.out.writeFormat = from;
+    deemp.start();
+    splitter.start();
+    handler.start();
+
+    std::vector<int16_t> expected;
+    float last = 0.0f;
+    int sent = 0;
+    auto send = [&](int blocks, int rate) {
+        float dt = 1.0f / (float)rate, alpha = dt / ((float)TAU + dt);
+        for (int b = 0; b < blocks; ++b) {
+            for (int i = 0; i < BLOCK; ++i, ++sent) {
+                float value = (float)(sent % 4000) * 8.0f / 32767.0f;
+                resampled.writeBuf[i] = { value, -value };
+                last = alpha * value + (1 - alpha) * last;
+                expected.push_back((int16_t)std::lround(last * 32767.0f));
+            }
+            assert(resampled.swap(BLOCK));
+        }
+    };
+    auto settle = [&]() {
+        for (int i = 0; sink.delivered < sent; ++i) {
+            assert(i < 3000);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+
+    send(BEFORE, from);
+    settle();
+    deemp.stop();
+    send(1, from); // left waiting at the input of the filter
+    // What the radio does while the audio chain is stopped.
+    deemp.setSamplerate(to);
+    resampled.writeFormat = deemp.out.writeFormat = to;
+    deemp.start();
+    send(AFTER, to);
+    settle();
+    nextPart(recorder, r);
+    send(AFTER, to);
+    settle();
+    recorder.stop("user");
+    waitIdle(recorder);
+    assert(recorder.status().error.empty() && recorder.status().droppedFrames == 0);
+
+    Parts parts = readParts(directory);
+    assert(parts.count == 2 && parts.rates[0] == from && parts.rates[1] == to);
+    assert(parts.reasons[0] == "format_change" && parts.reasons[1] == "user");
+    assert(parts.frames[0] == (BEFORE + 1) * BLOCK); // the waiting block kept its rate
+    assert(parts.left.size() == expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) { assert(std::abs(parts.left[i] - expected[i]) <= 1); }
+    handler.stop();
+    splitter.stop();
+    deemp.stop();
+    fs::remove_all(directory);
+}
+
+// REC-01/REC-02: after a split by size the rate goes away and comes back before
+// the next part opens. The tail still in the buffer is written before what
+// arrived later; the short stretch at the other rate is counted as dropped.
+static void bounceBetweenParts(const fs::path& base) {
+    fs::path directory = base / "between";
+    fs::remove_all(directory);
+    Recorder recorder;
+    assert(recorder.configure(48000, 1));
+    uint64_t next = 0;
+    push(recorder, next, 1.0);
+    StartRequest r = request(directory, Format::WAV, 2);
+    r.sessionId = makeUuid();
+    r.maxFileBytes = 24000;
+    assert(recorder.start(r));
+    waitIdle(recorder);
+    assert(recorder.status().reason == "size_limit");
+    std::vector<float> other(2048 * 2, -0.5f);
+    recorder.push(other.data(), 2048, 44100);
+    std::vector<float> audio(1024 * 2);
+    for (int i = 0; i < 1024; ++i, ++next) {
+        audio[2 * i] = (float)(next % 20000) / 32767.0f;
+        audio[2 * i + 1] = -audio[2 * i];
+    }
+    recorder.push(audio.data(), 1024, 48000);
+    recorder.shutdown();
+    assert(!recorder.tailPending() && !recorder.active() && recorder.status().error.empty());
+    Parts parts = readParts(directory);
+    assert(parts.count > 2 && parts.left.size() == 49024);
+    checkRamp(parts.left, 0);
+    for (int rate : parts.rates) { assert(rate == 48000); }
+    assert(parts.dropped == 2048);
+    assert(parts.reasons.back() == "shutdown");
+    assert(recorder.status().part == parts.count && recorder.status().sessionId == r.sessionId);
+    fs::remove_all(directory);
 }
 
 int main(int argc, char** argv) {
@@ -703,6 +832,9 @@ int main(int argc, char** argv) {
 
     shutdownTail(directory);
     rateBounce(directory);
+    deemphasisBoundary(directory, 48000, 44100);
+    deemphasisBoundary(directory, 44100, 48000);
+    bounceBetweenParts(directory);
 
     for (Format format : { Format::WAV, Format::FLAC }) {
         for (bool stopWhileWaiting : { false, true }) {

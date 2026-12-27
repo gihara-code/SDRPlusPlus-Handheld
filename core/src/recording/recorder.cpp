@@ -25,8 +25,9 @@ bool Recorder::configure(int sampleRate, int prerollSeconds) {
     if (recording || sampleRate <= 0 || sampleRate > 768000) { return false; }
     prerollSeconds = std::clamp(prerollSeconds, 0, 60);
     size_t frames = (size_t)sampleRate * (prerollSeconds + HEADROOM_SECONDS);
-    // A rest of the old rate still has to be written before the buffer can go.
-    if (carry && tail && tailEnd > historyStart && sampleRate != rate) { return false; }
+    // A rest still has to be written: the buffer stays as it is, and audio held
+    // for later waits its turn. Only another rate cannot do without a new one.
+    if (carry && tail && tailEnd > historyStart) { return sampleRate == rate; }
     if (sampleRate != rate || prerollSeconds != preroll || frames != capacity) {
         ring.assign(frames * 2, 0);
         ring.shrink_to_fit();
