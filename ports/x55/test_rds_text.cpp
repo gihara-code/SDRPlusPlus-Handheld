@@ -76,6 +76,33 @@ int main() {
     station.reset();
     assert(!station.piConfirmed());
 
+    // DSP-07: co-channel. PI and texts shown are always of the same station.
+    RDSDecoder mixed;
+    auto name = [](RDSDecoder& decoder, uint16_t pi, char letter, int segment) {
+        uint16_t pair = (uint16_t)((letter << 8) | letter);
+        feedBlock(decoder, pi, 0b1111011000);
+        feedBlock(decoder, (uint16_t)((5 << 5) | segment), 0b1111010100);
+        feedBlock(decoder, 0xE0E0, 0b1001011100);
+        feedBlock(decoder, pair, 0b1001011000);
+    };
+    auto consistent = [&]() {
+        RDSDecoder::Snapshot s = mixed.snapshot();
+        if (s.pi == 0xAAAA) { assert(s.name.empty() || s.name == "AAAAAAAA"); }
+        else if (s.pi == 0xBBBB) { assert(s.name.empty() || s.name == "BBBBBBBB"); }
+        else { assert(s.pi == -1 && s.name.empty()); }
+    };
+    for (int i = 0; i < 8; ++i) { name(mixed, 0xAAAA, 'A', i % 4); consistent(); }
+    assert(mixed.snapshot().name == "AAAAAAAA");
+    // Alternating: the other station never takes over, nor leaks into the name.
+    for (int i = 0; i < 24; ++i) {
+        name(mixed, (i & 1) ? 0xAAAA : 0xBBBB, (i & 1) ? 'A' : 'B', (i / 2 + 3) % 4);
+        consistent();
+    }
+    assert(mixed.snapshot().pi == 0xAAAA && mixed.snapshot().name == "AAAAAAAA");
+    // It takes over after three groups in a row, with only its own letters.
+    for (int i = 0; i < 8; ++i) { name(mixed, 0xBBBB, 'B', (i * 3) % 4); consistent(); }
+    assert(mixed.snapshot().pi == 0xBBBB && mixed.snapshot().name == "BBBBBBBB");
+
     std::puts("PASS: RDS text in EBU Latin to UTF-8, trimming, reset");
     return 0;
 }

@@ -154,11 +154,13 @@ namespace demod {
 
         void getRDSInfo(RadioRdsInfo& info) {
             info = RadioRdsInfo();
-            if (!_rds || !rdsDecode.piConfirmed()) { return; }
-            if (rdsDecode.PSNameComplete()) { info.name = rds::RDSDecoder::toUtf8(rdsDecode.getPSName()); }
-            if (rdsDecode.radioTextValid()) { info.text = rds::RDSDecoder::toUtf8(rdsDecode.getRadioText()); }
-            info.programType = (int)rdsDecode.getConfirmedProgramType();
-            info.pi = rdsDecode.getPI();
+            if (!_rds) { return; }
+            rds::RDSDecoder::Snapshot station = rdsDecode.snapshot();
+            if (station.pi < 0) { return; }
+            info.name = rds::RDSDecoder::toUtf8(station.name);
+            info.text = rds::RDSDecoder::toUtf8(station.radioText);
+            info.programType = (int)station.programType;
+            info.pi = station.pi;
         }
 
         void setStereo(bool stereo) {

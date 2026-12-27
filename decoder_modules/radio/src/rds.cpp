@@ -148,77 +148,86 @@ namespace rds {
         uint16_t pi = (blocks[BLOCK_TYPE_A] >> 10) & 0xFFFF;
         piRepeats = (piRepeats && pi == piCandidate) ? std::min(piRepeats + 1, 3) : 1;
         piCandidate = pi;
-        if (piRepeats >= 3) { confirmedPi = pi; }
-        if (confirmedPi == pi) { confirmedProgramType = programType; }
-        
+        bool current = confirmedPi == pi;
+        if (!current && candidate.pi != pi) {
+            candidate = StationText();
+            candidate.pi = pi;
+        }
+        StationText& station = current ? confirmed : candidate;
+
         if (groupType == 0) {
-            group0LastUpdate = now;
-            trafficAnnouncement = (blocks[BLOCK_TYPE_B] >> 14) & 1;
-            music = (blocks[BLOCK_TYPE_B] >> 13) & 1;
+            station.group0LastUpdate = now;
+            station.trafficAnnouncement = (blocks[BLOCK_TYPE_B] >> 14) & 1;
+            station.music = (blocks[BLOCK_TYPE_B] >> 13) & 1;
             uint8_t diBit = (blocks[BLOCK_TYPE_B] >> 12) & 1;
             uint8_t offset = ((blocks[BLOCK_TYPE_B] >> 10) & 0b11);
             uint8_t diOffset = 3 - offset;
             uint8_t psOffset = offset * 2;
 
             if (groupVer == GROUP_VER_A && blockAvail[BLOCK_TYPE_C]) {
-                alternateFrequency = (blocks[BLOCK_TYPE_C] >> 10) & 0xFFFF;
+                station.alternateFrequency = (blocks[BLOCK_TYPE_C] >> 10) & 0xFFFF;
             }
 
             // Write DI bit to the decoder identification
-            decoderIdent &= ~(1 << diOffset);
-            decoderIdent |= (diBit << diOffset);
+            station.decoderIdent &= ~(1 << diOffset);
+            station.decoderIdent |= (diBit << diOffset);
 
             // Write chars at offset the PSName
             if (blockAvail[BLOCK_TYPE_D]) {
-                programServiceName[psOffset] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
-                programServiceName[psOffset + 1] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
-                psSegments |= 1 << offset;
+                station.ps[psOffset] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
+                station.ps[psOffset + 1] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
+                station.psSegments |= 1 << offset;
             }
         }
         else if (groupType == 2) {
-            group2LastUpdate = now;
+            station.group2LastUpdate = now;
             // Get char offset and write chars in the Radiotext
             bool nAB = (blocks[BLOCK_TYPE_B] >> 14) & 1;
             uint8_t offset = (blocks[BLOCK_TYPE_B] >> 10) & 0xF;
 
             // Clear text field if the A/B flag changed
-            if (nAB != rtAB) {
-                radioText = "                                                                ";
+            if (nAB != station.rtAB) {
+                station.radioText = std::string(64, ' ');
             }
-            rtAB = nAB;
+            station.rtAB = nAB;
 
             // Write char at offset in Radiotext
             if (groupVer == GROUP_VER_A) {
                 uint8_t rtOffset = offset * 4;
                 if (blockAvail[BLOCK_TYPE_C]) {
-                    radioText[rtOffset] = (blocks[BLOCK_TYPE_C] >> 18) & 0xFF;
-                    radioText[rtOffset + 1] = (blocks[BLOCK_TYPE_C] >> 10) & 0xFF;
+                    station.radioText[rtOffset] = (blocks[BLOCK_TYPE_C] >> 18) & 0xFF;
+                    station.radioText[rtOffset + 1] = (blocks[BLOCK_TYPE_C] >> 10) & 0xFF;
                 }
                 if (blockAvail[BLOCK_TYPE_D]) {
-                    radioText[rtOffset + 2] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
-                    radioText[rtOffset + 3] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
+                    station.radioText[rtOffset + 2] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
+                    station.radioText[rtOffset + 3] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
                 }
             }
             else {
                 uint8_t rtOffset = offset * 2;
                 if (blockAvail[BLOCK_TYPE_D]) {
-                    radioText[rtOffset] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
-                    radioText[rtOffset + 1] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
+                    station.radioText[rtOffset] = (blocks[BLOCK_TYPE_D] >> 18) & 0xFF;
+                    station.radioText[rtOffset + 1] = (blocks[BLOCK_TYPE_D] >> 10) & 0xFF;
                 }
             }
         }
+
+        // Three groups in a row with another PI: that station, with what it sent.
+        if (!current && piRepeats >= 3) {
+            confirmedPi = pi;
+            confirmed = candidate;
+            candidate = StationText();
+        }
+        if (confirmedPi == pi) { confirmedProgramType = programType; }
     }
 
     void RDSDecoder::reset() {
         std::lock_guard<std::mutex> lck(groupMtx);
         anyGroupLastUpdate = {};
-        group0LastUpdate = {};
-        group2LastUpdate = {};
-        programServiceName = "        ";
-        psSegments = 0;
+        confirmed = StationText();
+        candidate = StationText();
         piRepeats = 0;
         confirmedPi = -1;
-        radioText = std::string(64, ' ');
     }
 
     std::string RDSDecoder::toUtf8(const std::string& text) {
@@ -257,11 +266,11 @@ namespace rds {
 
     bool RDSDecoder::group0Valid() {
         auto now = std::chrono::high_resolution_clock::now();
-        return (std::chrono::duration_cast<std::chrono::milliseconds>(now - group0LastUpdate)).count() < 5000.0;
+        return (std::chrono::duration_cast<std::chrono::milliseconds>(now - confirmed.group0LastUpdate)).count() < 5000.0;
     }
 
     bool RDSDecoder::group2Valid() {
         auto now = std::chrono::high_resolution_clock::now();
-        return (std::chrono::duration_cast<std::chrono::milliseconds>(now - group2LastUpdate)).count() < 5000.0;
+        return (std::chrono::duration_cast<std::chrono::milliseconds>(now - confirmed.group2LastUpdate)).count() < 5000.0;
     }
 }

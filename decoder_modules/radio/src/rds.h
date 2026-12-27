@@ -135,16 +135,35 @@ namespace rds {
         ProgramType getProgramType() { std::lock_guard<std::mutex> lck(groupMtx); return programType; }
 
         bool musicValid() { std::lock_guard<std::mutex> lck(groupMtx); return group0Valid(); }
-        bool getMusic() { std::lock_guard<std::mutex> lck(groupMtx); return music; }
+        bool getMusic() { std::lock_guard<std::mutex> lck(groupMtx); return confirmed.music; }
         bool PSNameValid() { std::lock_guard<std::mutex> lck(groupMtx); return group0Valid(); }
-        std::string getPSName() { std::lock_guard<std::mutex> lck(groupMtx); return programServiceName; }
+        std::string getPSName() { std::lock_guard<std::mutex> lck(groupMtx); return confirmed.ps; }
 
         bool radioTextValid() { std::lock_guard<std::mutex> lck(groupMtx); return group2Valid(); }
-        std::string getRadioText() { std::lock_guard<std::mutex> lck(groupMtx); return radioText; }
+        std::string getRadioText() { std::lock_guard<std::mutex> lck(groupMtx); return confirmed.radioText; }
+
+        // Everything shown about a station, taken at one moment so that the PI
+        // and the texts are of the same one. Empty name and text when not known
+        // (yet); the name only once all of it arrived.
+        struct Snapshot {
+            int pi = -1; // -1: no confirmed station
+            ProgramType programType = (ProgramType)0;
+            std::string name, radioText; // raw RDS characters
+        };
+        Snapshot snapshot() {
+            std::lock_guard<std::mutex> lck(groupMtx);
+            Snapshot out;
+            if (!anyGroupValid() || confirmedPi < 0) { return out; }
+            out.pi = confirmedPi;
+            out.programType = confirmedProgramType;
+            if (group0Valid() && confirmed.psSegments == 0xF) { out.name = confirmed.ps; }
+            if (group2Valid()) { out.radioText = confirmed.radioText; }
+            return out;
+        }
 
         // All four segments of the name arrived since the last reset, so no
         // half of the previous station's name is left in it.
-        bool PSNameComplete() { std::lock_guard<std::mutex> lck(groupMtx); return group0Valid() && psSegments == 0xF; }
+        bool PSNameComplete() { std::lock_guard<std::mutex> lck(groupMtx); return group0Valid() && confirmed.psSegments == 0xF; }
         // Forgets the received data after a retune (the bit sync is kept).
         void reset();
         // RDS text uses the EBU Latin character set: UTF-8, trimmed, cut at
@@ -182,19 +201,23 @@ namespace rds {
         int confirmedPi = -1;
         ProgramType confirmedProgramType = (ProgramType)0;
 
-        // Group type 0
-        std::chrono::time_point<std::chrono::high_resolution_clock> group0LastUpdate;
-        bool trafficAnnouncement;
-        bool music;
-        uint8_t decoderIdent;
-        uint16_t alternateFrequency;
-        std::string programServiceName = "        ";
-        uint8_t psSegments = 0;
-
-        // Group type 2
-        std::chrono::time_point<std::chrono::high_resolution_clock> group2LastUpdate;
-        bool rtAB = false;
-        std::string radioText = "                                                                ";
+        // What groups 0 and 2 said, kept per station: a group of another PI
+        // goes to the candidate and replaces what is shown only when that PI is
+        // confirmed.
+        struct StationText {
+            int pi = -1;
+            std::chrono::time_point<std::chrono::high_resolution_clock> group0LastUpdate{};
+            std::chrono::time_point<std::chrono::high_resolution_clock> group2LastUpdate{};
+            bool trafficAnnouncement = false;
+            bool music = false;
+            uint8_t decoderIdent = 0;
+            uint16_t alternateFrequency = 0;
+            std::string ps = std::string(8, ' ');
+            uint8_t psSegments = 0;
+            bool rtAB = false;
+            std::string radioText = std::string(64, ' ');
+        };
+        StationText confirmed, candidate;
 
     };
 }
