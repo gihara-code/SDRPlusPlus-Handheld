@@ -1,134 +1,86 @@
 # SDRPlusPlus-Handheld
 
-An experimental, community-maintained port of [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) for ARM64 Linux gaming handhelds. The port adds a gamepad-first interface, compact layouts, PortMaster launchers, an RTL-SDR-focused package, and performance changes for small devices running ROCKNIX.
+An experimental, community-maintained port of [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) for ARM64 Linux gaming handhelds. The port adds a gamepad-first interface, compact layouts, a scanner, audio recording, an RTL-SDR-focused package and performance work for small devices running ROCKNIX. It targets handhelds only: there is no PC or Android version.
 
-This repository is source-first. There is no GitHub release yet, and no current installable archive is tracked in the repository. Build the package described below before installing it.
+This repository is source-first: there is no GitHub release yet and no installable archive is tracked. Build the package before installing it.
 
-## Project status
+## Features
 
-The source is based on SDR++ 1.1.0 at upstream commit [`052167962dbf9adc2a02825f2f428e7613255d50`](https://github.com/AlexandreRouma/SDRPlusPlus/commit/052167962dbf9adc2a02825f2f428e7613255d50). The local Git history begins with an imported baseline rather than the upstream repository's full ancestry.
+- **Handheld interface** driven by the gamepad, with layouts for 1280x720 and 640x480, battery indicator, RDS and a virtual mouse.
+- **Scanner:** profiles (current band, FM broadcast, shortwave AM and SSB, airband, marine VHF, custom), sweep of a whole profile with a temporary result list, seek and continuous scan.
+- **Recording** of the demodulated audio to WAV, MP3 or FLAC, with pre-record and metadata. See [controls and recording](docs/handheld-controls-recording.md).
+- **Configurable controls:** per-device button profiles, remapping and shortcuts.
+- **RTL-SDR controls:** sample rate, gain, PPM, direct sampling and guarded bias-T.
+- **Native graphics:** Wayland with OpenGL ES 3, without XWayland, GL4ES or Westonpack.
 
-"Confirmed" below means that the project owner ran a version of this port on physical hardware. It does not mean that every feature in the current development tree has been regression-tested.
+Four modules are built into the package: RTL-SDR Source, Radio, Audio Sink and Frequency Manager.
 
-| Device | Firmware | Physical-test status | What is actually recorded |
-|---|---|---|---|
-| Powkiddy X55 | ROCKNIX | **Confirmed** | Earlier 0.4/0.6 packages launched; the handheld UI, native controls/virtual mouse, RTL-SDR reception, and audio were exercised. The current 0.8 worktree still needs a full device regression test. |
-| R35S | ROCKNIX | **Confirmed** | 640x480 UI launch and FM reception were reported. Mono FM removed the observed audio clicking; buttons were read from `/dev/input`. Analog behavior depends on the selected device tree and remains incompletely verified. |
-| Anbernic RG35XX H | ROCKNIX | **Confirmed test, details needed** | The project owner confirms a physical test, but this repository does not yet record the package variant, revision, dongle, logs, or feature-by-feature result. There is no dedicated RG35XX H launcher. |
-| R36S | — | **Not tested — test requested** | The `ports/r36s` profile is an experimental candidate only. R36S clones may differ in display and controls. Do not report it as confirmed compatible. |
-| Other ARM64 handhelds | — | **Community testing requested** | Open a **New device test** issue with the requested hardware and log details. |
+## Device status
 
-Historical evidence is retained as metadata under `backups/`; generated archives are intentionally not kept in the source tree.
+"Tested" means a build ran on the project owner's hardware. It is not a feature-by-feature certification.
 
-## What differs from upstream SDR++
+| Device | SoC / screen | Status (December 2026) |
+|---|---|---|
+| Powkiddy X55 | RK3566, 1280x720 | Current build tested with RTL-SDR (FM and shortwave) |
+| Anbernic RG35XX H | H700, 640x480 | Current build tested with RTL-SDR |
+| R36S | RK3326, 640x480 | Earlier builds measured with RTL-SDR; current build only checked for startup. Clones differ in display and controls |
+| Mangmi Air X | SD662, 1280x720 | Earlier builds tested; current build not tested |
+| Other ARM64 handhelds | | Reports welcome |
 
-The local commits and current worktree add or change:
-
-- a gamepad-first handheld UI with 1280x720 and compact sub-960-pixel layouts;
-- band presets, memories, FFT-based seek/scan, a virtual mouse, RDS presentation, and handheld audio/source controls;
-- GLFW/SDL mapping fallbacks and direct Linux `evdev` input when GLFW cannot see the controller;
-- an audio jitter FIFO and lower-cost defaults for RK3326-class devices;
-- RTL-SDR options used by the handheld UI, including sample rate, gain, PPM, direct sampling, and guarded bias-T control;
-- PortMaster/Westonpack launchers, configuration defaults, packaging, smoke tests, screenshots, and small C++ tests.
-
-Only four modules are built into the handheld package: RTL-SDR Source, Radio, Audio Sink, and Frequency Manager. The rest of the upstream source remains in the repository but is disabled by the handheld build script.
+All tests were on ROCKNIX. **ArkOS and dArkOS are not supported:** they have no Wayland session for this build to open on.
 
 ## Requirements
 
-For the handheld:
+- A 64-bit ARM (`aarch64`) handheld running ROCKNIX.
+- An RTL-SDR receiver, a suitable USB host/OTG adapter and adequate USB power. Bias-T puts voltage on the antenna connector; enable it only for hardware designed for it.
+- For building: Linux (or Windows with WSL, Ubuntu) with root access.
 
-- a 64-bit ARM (`aarch64`) Linux handheld running ROCKNIX;
-- PortMaster with `control.txt` and the `weston_pkg_0.2.squashfs` runtime;
-- an RTL-SDR receiver, an appropriate USB host/OTG adapter, and adequate USB power;
-- enough free space for the extracted package and its bundled ARM64 libraries.
+## Build
 
-Only RTL-SDR hardware is packaged. Other SDR families present in the upstream source are not built or validated here. Bias-T can put voltage on the antenna connector; enable it only for hardware that is designed for it.
-
-For building:
-
-- Docker with permission to run containers;
-- native ARM64 Docker support or ARM64 emulation/binfmt on the build host;
-- network access while building the builder image for the first time.
-
-See [Building and packaging](docs/BUILDING.md) for the exact, repository-backed process.
-
-## Build a package
-
-The scripts expect an ARM64 builder image. The repository contains its Dockerfile, but the default image ID in `build.sh` refers to the author's local cached image. On a new machine, build and select the image explicitly:
+The packages are cross-compiled with clang against a Debian 10 arm64 sysroot; Docker is not needed. Prepare the machine once, following [the cross-build notes](tools/cross-build/README.md) (those notes are in Portuguese). Then, as root, from the repository root:
 
 ```bash
-docker build --platform=linux/arm64 \
-  -t sdrpp-handheld-builder \
-  -f ports/x55/Dockerfile .
+bash tools/optimization/build.sh x55      # or: rg35xxh, r36s, airx
 ```
 
-Build the X55 package:
+This compiles, packages and runs the tests under QEMU. The result is `../SDRPlusPlus-Handheld-build/dist-gles-<device>/dist/sdrpp-<device>-gles.zip`.
 
-```bash
-SDRPP_BUILDER_IMAGE=sdrpp-handheld-builder \
-  bash ports/x55/build.sh all
-```
+## Install
 
-Output: `build-x55/dist/sdrpp-x55.zip`.
+1. Shut down the handheld and open the card partition that holds the ROCKNIX `ports` directory.
+2. Extract the ZIP directly into `ports`.
+3. Check that the launcher (for example `SDR++ X55 Wayland.sh`) and its `sdrpp-<device>/` folder are there.
+4. Boot, connect the RTL-SDR to the host/OTG port and start the entry from Ports.
 
-Build the experimental R35S/R36S-profile package (physically confirmed on R35S, **not** on R36S):
+Settings are created on first launch in `sdrpp-<device>/conf/`; keep that folder when updating. Output goes to `log.txt` in the same place.
 
-```bash
-SDRPP_BUILDER_IMAGE=sdrpp-handheld-builder \
-  bash ports/r36s/build.sh all
-```
+## Default controls
 
-Output: `build-r36s/dist/sdrpp-r36s.zip`. Both profiles compile the same ARM64 executable; their launchers, defaults, display settings, and package names differ.
-
-## Install on the handheld card
-
-These steps describe the layout produced by the existing package scripts:
-
-1. Shut down the handheld and mount the card/partition that contains the ROCKNIX `ports` directory on your computer.
-2. Extract the appropriate generated ZIP directly into that `ports` directory.
-3. For X55, verify that `ports/SDR++ X55.sh` and `ports/sdrpp-x55/` exist.
-4. For the R35S profile, verify that `ports/SDR++ R35S-R36S.sh` and `ports/sdrpp-r36s/` exist. The name is historical and does **not** confirm R36S support.
-5. Ensure PortMaster is installed. The launcher asks PortMaster for `weston_pkg_0.2.squashfs`; if the handheld is offline, that runtime must already exist under PortMaster's `libs/` directory.
-6. Safely unmount the card, boot ROCKNIX, connect the RTL-SDR through the host/OTG port, and start the matching entry from Ports.
-
-Settings are created on first launch in `sdrpp-x55/conf/` or `sdrpp-r36s/conf/` and should be preserved during updates. Launcher and application output is written to `log.txt` in that package directory.
-
-There is not enough checked-in information to give a separate RG35XX H installation procedure. Before the first release, the tested package variant and card layout need to be recorded.
-
-## Current control mapping
-
-This is the mapping implemented by the current source and `.gptk` profiles. Firmware mappings and device trees can change what the application receives, so unverified devices must report their actual results.
-
-| Input | Current action |
+| Input | Action |
 |---|---|
 | D-pad left/right | Tune; change values in menus |
-| D-pad up/down | Change tuning step; navigate menus |
-| A | Open quick radio menu; confirm |
-| B | Back; stop scanning from the main screen |
-| X | Cycle filter bandwidth; context action in Scanner |
-| Y | Open Memories; context action to save a memory |
-| L1/L2 | Previous/next memory |
-| R1/R2 | Seek up/down |
-| Select | Mute on release; Select + up/down zooms the spectrum |
+| D-pad up/down | Change tuning step; move in menus |
+| A / B | Confirm or quick radio menu / back, stop scanning |
+| X / Y | Filter bandwidth / memories (context actions in the scanner) |
+| L1 / L2 | Previous / next memory |
+| R1 / R2 | Seek up / down |
+| Select | Mute; with up/down, zoom the spectrum |
+| Select + Y | Start / stop recording |
 | Start | Main menu; hold for the spectrum-only view |
-| Left stick | Continuous tuning and menu scrolling when native axes are available |
-| Right stick | Fine tuning/zoom; moves the virtual mouse while it is enabled |
-| R3 | Toggle the virtual mouse |
+| Select + Start | Exit |
+| R3 | Virtual mouse |
+| Hold L1 + R1 for 3 s | Restore default controls |
 
-The PortMaster exit shortcut is normally Select + Start. A fallback gptokeyb profile can be enabled with `GPTK_PROFILE=fallback` in the installed package's `controls.cfg`; analog-only behavior is unavailable in that fallback.
+Everything except the D-pad can be changed under **Menu → Controls**.
 
 ## Known limitations
 
-- The current 0.8 development worktree has automated coverage and desktop smoke results, but it has not been fully regression-tested on every confirmed device.
-- Smoke tests use Xvfb/llvmpipe without an SDR, real audio device, gamepad, battery, USB power constraints, or the handheld graphics stack.
-- R36S is untested. Its name in paths and launchers is not a compatibility claim.
-- RG35XX H test details and a dedicated package profile are absent.
-- RK3326 defaults favor mono FM, a lower RTL-SDR sample rate, smaller FFTs, and a 30 FPS cap. Performance varies by firmware and device tree.
-- Controller discovery may fall back to `/dev/input`; permissions and mappings differ between firmware builds.
-- The package is tied to ARM64 and the library/GLIBC expectations recorded in its generated `build-info.json`.
-- Build reproducibility is incomplete: the Dockerfile's external base image uses the moving `aarch64-latest` tag, while the scripts' default digest is only useful if that exact image already exists locally.
-
-For device-specific diagnostics and additional controls, see [the X55 notes](ports/x55/README.md) and [the R35S/R36S-profile notes](ports/r36s/README.md).
+- Scanner results are temporary, and weak entries near the threshold can be noise. Raise the threshold under Scanner → Advanced if so.
+- "Adjust reception" for a scan result tends not to suggest a narrower filter.
+- If the dongle refuses a frequency, reception stays on the previous one while the screen shows the requested one.
+- RK3326 defaults favor mono FM, a lower sample rate, smaller FFTs and a 30 FPS cap.
+- The package depends on ARM64 and on the glibc and library versions recorded in its `build-info.json`.
+- The older PortMaster/Westonpack launchers in `ports/` are kept but no longer maintained or tested.
 
 ## Contributing and test reports
 
@@ -138,4 +90,4 @@ New-device reports are especially useful, including failures. Please use the iss
 
 SDR++ and this derivative source tree retain the upstream GPL-3.0 license text in [`license`](license). This project is not affiliated with or endorsed by the SDR++ project, ROCKNIX, PortMaster, or handheld manufacturers.
 
-The package builder collects the license/copyright files for bundled shared libraries into its `licenses/` directory. Westonpack, PortMaster, gptokeyb, GL4ES, and system graphics/audio libraries are external runtime components and are not vendored by this repository. See [Origin, licenses, and release review](docs/LICENSING.md) before distributing binaries.
+The package builder collects the license/copyright files for bundled shared libraries into its `licenses/` directory. System graphics and audio libraries (and, for the legacy launchers, PortMaster and Westonpack) are external runtime components and are not vendored by this repository. See [Origin, licenses, and release review](docs/LICENSING.md) before distributing binaries.
